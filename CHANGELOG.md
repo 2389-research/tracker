@@ -24,8 +24,9 @@ interleaved with harness internals.
   agent `params:` block until dippin-lang has a typed field. The fail path now
   also records the refusal count and tool names in the `permission_denied`
   context key (`2: Bash, Write`, with `(+N more)` past 10 refusals; cleared to
-  `""` by every other outcome) so a conditional edge can route a
-  refused-but-answered node.
+  `""` by every other agent outcome, like `node_cost_exceeded`) so a
+  conditional edge can route a refused-but-answered node. The key is reserved
+  from declared `writes:`.
 
 ### Fixed
 

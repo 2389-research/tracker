@@ -205,6 +205,7 @@ func TestApplyDeclaredWrites_RejectsReservedKeyCollision(t *testing.T) {
 		{"tool_marker", "marker_grep routing"},
 		{"tool_marker_error", "marker_grep routing"},
 		{"tool_route", "route sentinel"},
+		{"permission_denied", "permission-denial signal"},
 		{"inputs.spec", "caller-input namespace"},
 	}
 	for _, tc := range cases {
