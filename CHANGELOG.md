@@ -28,6 +28,47 @@ interleaved with harness internals.
   conditional edge can route a refused-but-answered node. The key is reserved
   from declared `writes:`.
 
+- **`tracker answer` and pause mode for human gates (#732).** Without a
+  terminal on stdin (an agent's shell, CI, a script) or with `--json`, a run
+  now stops at its first human gate in the resumable `paused_gate` status,
+  exits **4**, and prints the gate — question, options, full prompt — and the
+  exact command that answers it; `<run dir>/gate.json` mirrors it for
+  agents. `tracker answer` lists waiting runs, `tracker answer <run-id>`
+  shows the gate, and `tracker answer <run-id> approve` (or `--text`,
+  `--default`, `--answers-file`, `--cancel`, or one `--answer <gate>=<answer>`
+  per gate when parallel branches wait at several) validates the answer
+  against the gate recorded in the run's checkpoint, rebuilds the run from how
+  it was started (same directory, flags and `--param` values — refused if the
+  workflow changed), and resumes it. `--gates auto|console|pause` picks the
+  behaviour explicitly.
+
+- **Pause at a human gate (library seam, #732).** `Config.GateMode: "pause"`
+  makes every human gate pause the run in `paused_gate` instead of blocking:
+  `handlers.PausingInterviewer` records exactly what the gate asked
+  (`pipeline.PausedGate` — prompt, choices, default, interview questions, a
+  fingerprint, a nonce) on the checkpoint in the secure state dir, mirrors it
+  to the run dir's `gate.json`, and `Result.PausedGate` names the gate.
+  `tracker.Answer` validates an answer (`tracker.ValidateAnswer`) against the
+  checkpoint record — never `gate.json` — and resumes the run holding the answer
+  in memory; `tracker.WaitingRuns` lists waiting runs and `tracker.PendingGates`
+  reads one. A gate-paused resume keeps its context (no resume compaction) and
+  its budget spans every answer. Parallel branch gates are all recorded (lowest
+  branch first; they are answered together — `AnswerInput.Gates` — because
+  answering re-runs the parallel node); a gate inside a subgraph or
+  `manager_loop` child fails closed in pause mode. Every resume of an existing
+  checkpoint (`tracker -r`, `Config.ResumeRunID`, `tracker.Answer`) now holds a
+  per-run OS file lock in the secure state dir, released when the process
+  exits however it exits, so a second resume of the same run fails with
+  `pipeline.ErrRunLocked`. `gate_paused` names the waiting gate, its scope,
+  how many wait, and the `tracker answer` command with the run's `-w` /
+  `--artifact-dir` (`gate_node`, `gate_scope_path`, `gate_waiting`,
+  `gate_answer_command`). Only the secure checkpoint counts: a checkpoint copy
+  in the run dir is never listed or answered. Gate events gain
+  `resolution` / `fingerprint` (activity log `gate_resolution` /
+  `gate_fingerprint`, NDJSON likewise), and `GateQuestion` gains `context`.
+  `handlers.GateInfoFrom(ctx)` gives an interviewer the gate's identity, full
+  prompt and scope on every `Ask*Context` call.
+
 ### Fixed
 
 - **`run.json` no longer counts a subgraph agent's tokens twice (#717).** An
@@ -59,23 +100,15 @@ interleaved with harness internals.
   catalog or fixture references either model, so cost assertions are unchanged.
   `PinnedDippinVersion` and the generated `models-table.html` bumped to match.
 
+- **Without a terminal, human gates pause instead of reading stdin.** A
+  script that piped answers into the console prompt now gets exit 4 at the
+  first gate; pass `--gates console` for the old behaviour. A `--json` run
+  also pauses, even at a terminal (it used to open the inline gate modal). `--auto-approve`,
+  `--autopilot` and `--webhook-url` are unchanged.
+
 ## [0.82.0] - 2026-10-27
 
 ### Added
-
-- **`tracker answer` and pause mode for human gates (#732).** Without a
-  terminal on stdin (an agent's shell, CI, a script) or with `--json`, a run
-  now stops at its first human gate in the resumable `paused_gate` status,
-  exits **4**, and prints the gate — question, options, full prompt — and the
-  exact command that answers it; `<run dir>/gate.json` mirrors it for
-  agents. `tracker answer` lists waiting runs, `tracker answer <run-id>`
-  shows the gate, and `tracker answer <run-id> approve` (or `--text`,
-  `--default`, `--answers-file`, `--cancel`, or one `--answer <gate>=<answer>`
-  per gate when parallel branches wait at several) validates the answer
-  against the gate recorded in the run's checkpoint, rebuilds the run from how
-  it was started (same directory, flags and `--param` values — refused if the
-  workflow changed), and resumes it. `--gates auto|console|pause` picks the
-  behaviour explicitly.
 
 - **`paused_gate` terminal status and `gate_paused` event.** The resumable
   terminal a run ends in when it waits at a human gate in pause mode, with the
@@ -83,32 +116,6 @@ interleaved with harness internals.
   side land with the rest of #732). `pipeline.TerminalStatus.IsPaused()` covers it and
   `paused_billing`; audit/list put both in the `paused` status class, and
   `RunManager` reports both as `RunPaused`.
-- **Pause at a human gate (library seam, #732).** `Config.GateMode: "pause"`
-  makes every human gate pause the run in `paused_gate` instead of blocking:
-  `handlers.PausingInterviewer` records exactly what the gate asked
-  (`pipeline.PausedGate` — prompt, choices, default, interview questions, a
-  fingerprint, a nonce) on the checkpoint in the secure state dir, mirrors it
-  to the run dir's `gate.json`, and `Result.PausedGate` names the gate.
-  `tracker.Answer` validates an answer (`tracker.ValidateAnswer`) against the
-  checkpoint record — never `gate.json` — and resumes the run holding the answer
-  in memory; `tracker.WaitingRuns` lists waiting runs and `tracker.PendingGates`
-  reads one. A gate-paused resume keeps its context (no resume compaction) and
-  its budget spans every answer. Parallel branch gates are all recorded (lowest
-  branch first; they are answered together — `AnswerInput.Gates` — because
-  answering re-runs the parallel node); a gate inside a subgraph or
-  `manager_loop` child fails closed in pause mode. Every resume of an existing
-  checkpoint (`tracker -r`, `Config.ResumeRunID`, `tracker.Answer`) now holds a
-  per-run OS file lock in the secure state dir, released when the process
-  exits however it exits, so a second resume of the same run fails with
-  `pipeline.ErrRunLocked`. `gate_paused` names the waiting gate, its scope,
-  how many wait, and the `tracker answer` command with the run's `-w` /
-  `--artifact-dir` (`gate_node`, `gate_scope_path`, `gate_waiting`,
-  `gate_answer_command`). Only the secure checkpoint counts: a checkpoint copy
-  in the run dir is never listed or answered. Gate events gain
-  `resolution` / `fingerprint` (activity log `gate_resolution` /
-  `gate_fingerprint`, NDJSON likewise), and `GateQuestion` gains `context`.
-  `handlers.GateInfoFrom(ctx)` gives an interviewer the gate's identity, full
-  prompt and scope on every `Ask*Context` call.
 
 ### Changed
 
@@ -124,11 +131,6 @@ interleaved with harness internals.
   gateway is configured) and prices the new `gpt-6.1-terra`. No tracker catalog
   or fixture references any of these, so cost assertions are unchanged.
   `PinnedDippinVersion` bumped to match.
-- **Without a terminal, human gates pause instead of reading stdin.** A
-  script that piped answers into the console prompt now gets exit 4 at the
-  first gate; pass `--gates console` for the old behaviour. A `--json` run
-  also pauses, even at a terminal (it used to open the inline gate modal). `--auto-approve`,
-  `--autopilot` and `--webhook-url` are unchanged.
 
 ### Fixed
 
