@@ -1469,3 +1469,56 @@ func TestHandleRunError_BackendFatalNotRetried(t *testing.T) {
 		t.Errorf("outcome.Status = %q, want a non-retry fatal", outcome.Status)
 	}
 }
+
+func TestApplyOnPermissionDenial(t *testing.T) {
+	parse := func(raw string) (pipeline.PermissionDenialAction, error) {
+		node := &pipeline.Node{ID: "test", Attrs: map[string]string{}}
+		if raw != "" {
+			node.Attrs["on_permission_denial"] = raw
+		}
+		ccCfg := &pipeline.ClaudeCodeConfig{}
+		err := applyOnPermissionDenial(node, ccCfg)
+		return ccCfg.OnPermissionDenial, err
+	}
+
+	got, err := parse("warn")
+	if err != nil || got != pipeline.PermissionDenialWarn {
+		t.Errorf("warn: got %q, err %v", got, err)
+	}
+	got, err = parse("fail")
+	if err != nil || got != pipeline.PermissionDenialFail {
+		t.Errorf("fail: got %q, err %v", got, err)
+	}
+	if got, err = parse(""); err != nil || got != "" {
+		t.Errorf("absent: got %q, err %v; want zero value left to the default", got, err)
+	}
+	for _, bad := range []string{"Warn", "yolo", "warn "} {
+		if _, err := parse(bad); err == nil {
+			t.Errorf("invalid %q should be rejected", bad)
+		}
+	}
+}
+
+func TestBuildClaudeCodeConfigOnPermissionDenial(t *testing.T) {
+	h := NewCodergenHandler(nil, t.TempDir())
+
+	absent, err := h.buildClaudeCodeConfig(&pipeline.Node{ID: "n", Attrs: map[string]string{}})
+	if err != nil {
+		t.Fatalf("absent attr: %v", err)
+	}
+	if absent.OnPermissionDenial != pipeline.PermissionDenialFail {
+		t.Errorf("absent attr: OnPermissionDenial = %q, want fail default", absent.OnPermissionDenial)
+	}
+
+	warn, err := h.buildClaudeCodeConfig(&pipeline.Node{ID: "n", Attrs: map[string]string{"on_permission_denial": "warn"}})
+	if err != nil {
+		t.Fatalf("warn attr: %v", err)
+	}
+	if warn.OnPermissionDenial != pipeline.PermissionDenialWarn {
+		t.Errorf("warn attr: OnPermissionDenial = %q, want warn", warn.OnPermissionDenial)
+	}
+
+	if _, err := h.buildClaudeCodeConfig(&pipeline.Node{ID: "n", Attrs: map[string]string{"on_permission_denial": "yolo"}}); err == nil {
+		t.Error("invalid on_permission_denial must fail the node config")
+	}
+}

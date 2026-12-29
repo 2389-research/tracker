@@ -43,6 +43,9 @@ type runState struct {
 	// Together they decide whether a refusal fails the node (#676).
 	permissionDenials []permissionDenial
 	refusalsExpected  bool
+	// onPermissionDenial is the node's on_permission_denial setting (#749):
+	// warn only logs the refusal; fail (default) fails the node.
+	onPermissionDenial pipeline.PermissionDenialAction
 }
 
 // NewClaudeCodeBackend creates a ClaudeCodeBackend, resolving the claude binary path.
@@ -67,8 +70,9 @@ func resolveClaudePath() (string, error) {
 func (b *ClaudeCodeBackend) Run(ctx context.Context, cfg pipeline.AgentRunConfig, emit func(agent.Event)) (agent.SessionResult, error) {
 	// Per-run state: local to this invocation, safe for concurrent use.
 	state := &runState{
-		toolUseIDs:       make(map[string]string),
-		refusalsExpected: refusalsExpected(cfg),
+		toolUseIDs:         make(map[string]string),
+		refusalsExpected:   refusalsExpected(cfg),
+		onPermissionDenial: permissionDenialAction(cfg),
 	}
 
 	args, err := buildArgs(cfg)

@@ -128,6 +128,7 @@ var alwaysAvailableVarKeys = map[string]bool{
 	ContextKeyTurnBreachClass:    true,
 	ContextKeyNodeCostExceeded:   true,
 	ContextKeyNodeNoProgress:     true,
+	ContextKeyPermissionDenied:   true,
 	ContextKeyEpisodeSummary:     true,
 	ContextKeyEpisodeSummaries:   true,
 	ContextKeyInterviewQuestions: true,

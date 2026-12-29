@@ -188,3 +188,154 @@ func TestPermissionDeniedError_CapsListedCalls(t *testing.T) {
 		t.Errorf("message %q should count the calls it left out", msg)
 	}
 }
+
+// #749: on_permission_denial: warn lets a node whose refusals the author chose
+// to tolerate finish on its own result instead of failing.
+func TestClaudeCodeRun_OnPermissionDenialWarnContinues(t *testing.T) {
+	b := fakeClaude(t, realDeniedToolUse, realDeniedResult, realDenialsResult)
+	cfg := pipeline.AgentRunConfig{Prompt: "go", Extra: &pipeline.ClaudeCodeConfig{
+		PermissionMode:     pipeline.PermissionBypassPermissions,
+		OnPermissionDenial: pipeline.PermissionDenialWarn,
+	}}
+	res, err := b.Run(context.Background(), cfg, func(agent.Event) {})
+	if err != nil {
+		t.Fatalf("on_permission_denial: warn must not fail the run, got %v", err)
+	}
+	if res.Turns != 2 || res.Usage.OutputTokens != 20 {
+		t.Errorf("result should still carry the session's stats, got %+v", res)
+	}
+}
+
+// #749: the fail path still names the refusals in last_response and records
+// them in permission_denied so a conditional edge can route on them.
+func TestHandleRunError_PermissionDeniedSetsContextKey(t *testing.T) {
+	h := NewCodergenHandler(nil, t.TempDir())
+	node := &pipeline.Node{ID: "Build", Attrs: map[string]string{}}
+	denied := &permissionDeniedError{denials: []permissionDenial{
+		{ToolName: "Bash", ToolInput: json.RawMessage(`{"command":"make"}`)},
+		{ToolName: "Write", ToolInput: json.RawMessage(`{"file_path":"a.go"}`)},
+	}}
+
+	outcome, err := h.handleRunError(denied, node, "prompt", "", agent.SessionResult{Turns: 3}, &transcriptCollector{}, nil)
+	if err != nil {
+		t.Fatalf("handleRunError returned a handler error (would abort the run): %v", err)
+	}
+	if got := outcome.ContextUpdates[pipeline.ContextKeyPermissionDenied]; got != "2: Bash, Write" {
+		t.Errorf("permission_denied = %q, want %q", got, "2: Bash, Write")
+	}
+	if got := outcome.ContextUpdates[pipeline.ContextKeyLastResponse]; !strings.Contains(got, "Claude Code refused") {
+		t.Errorf("last_response = %q, want the refusal message", got)
+	}
+}
+
+// #749: permission_denied lists at most denialListLimit tool names and counts
+// the rest, like the failure message does.
+func TestPermissionDeniedSummary_CapsNames(t *testing.T) {
+	denials := make([]permissionDenial, denialListLimit+5)
+	for i := range denials {
+		denials[i] = permissionDenial{ToolName: "Bash"}
+	}
+	got := permissionDeniedSummary(denials)
+	if !strings.HasPrefix(got, "15: Bash") {
+		t.Errorf("summary %q should start with the refusal count and tool name", got)
+	}
+	if n := strings.Count(got, "Bash"); n != denialListLimit {
+		t.Errorf("listed %d tool names, want %d: %q", n, denialListLimit, got)
+	}
+	if !strings.Contains(got, "(+5 more)") {
+		t.Errorf("summary %q should count the names it left out", got)
+	}
+}
+
+// #749/#304: a clean node clears the permission_denied guard so a later node
+// or edge cannot read a stale refusal value.
+func TestBuildSuccessOutcome_ClearsPermissionDenied(t *testing.T) {
+	h := NewCodergenHandler(nil, t.TempDir())
+	node := &pipeline.Node{ID: "Build", Attrs: map[string]string{}}
+	outcome, err := h.buildSuccessOutcome(node, "prompt", t.TempDir(), "done", "done", agent.SessionResult{Turns: 1}, nil, true)
+	if err != nil {
+		t.Fatalf("buildSuccessOutcome: %v", err)
+	}
+	v, ok := outcome.ContextUpdates[pipeline.ContextKeyPermissionDenied]
+	if !ok {
+		t.Fatal("success outcome must clear permission_denied")
+	}
+	if v != "" {
+		t.Errorf("permission_denied = %q, want empty on success", v)
+	}
+}
+
+// #749 end to end: with on_permission_denial: warn, the node finishes on the
+// model's own answer — auto_status reads STATUS: success, last_response holds
+// the model's text, and the refusal leaves no stale permission_denied value.
+func TestCodergen_OnPermissionDenialWarnUsesModelAnswer(t *testing.T) {
+	answer := `{"type":"assistant","message":{"content":[{"type":"text","text":"Worked around the refusal.\nSTATUS: success"}]}}`
+	h := NewCodergenHandler(nil, t.TempDir())
+	h.claudeCodeBackend = fakeClaude(t, realDeniedToolUse, realDeniedResult, answer, realDenialsResult)
+	node := &pipeline.Node{ID: "Repair", Attrs: map[string]string{
+		"backend":              "claude-code",
+		"prompt":               "fix it",
+		"on_permission_denial": "warn",
+		"auto_status":          "true",
+	}}
+
+	outcome, err := h.Execute(context.Background(), node, pipeline.NewPipelineContext())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if outcome.Status != pipeline.OutcomeSuccess {
+		t.Errorf("status = %s, want success (auto_status reads the model's STATUS: success), reason=%q", outcome.Status, outcome.FailureReason)
+	}
+	last := outcome.ContextUpdates[pipeline.ContextKeyLastResponse]
+	if !strings.Contains(last, "Worked around the refusal") {
+		t.Errorf("last_response = %q, want the model's own answer", last)
+	}
+	if v, ok := outcome.ContextUpdates[pipeline.ContextKeyPermissionDenied]; !ok || v != "" {
+		t.Errorf("permission_denied = %q (present=%v), want cleared on a warn node", v, ok)
+	}
+}
+
+// #749: without the attr the same node still fails, with permission_denied set.
+func TestCodergen_OnPermissionDenialDefaultStillFails(t *testing.T) {
+	h := NewCodergenHandler(nil, t.TempDir())
+	h.claudeCodeBackend = fakeClaude(t, realDeniedToolUse, realDeniedResult, realDenialsResult)
+	node := &pipeline.Node{ID: "Repair", Attrs: map[string]string{
+		"backend":     "claude-code",
+		"prompt":      "fix it",
+		"auto_status": "true",
+	}}
+
+	outcome, err := h.Execute(context.Background(), node, pipeline.NewPipelineContext())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if outcome.Status != pipeline.OutcomeFail {
+		t.Errorf("status = %s, want fail (default on_permission_denial is fail)", outcome.Status)
+	}
+	if got := outcome.ContextUpdates[pipeline.ContextKeyPermissionDenied]; got != "1: Bash" {
+		t.Errorf("permission_denied = %q, want %q", got, "1: Bash")
+	}
+}
+
+// #749: the backend fails closed for a programmatic config: only an explicit
+// "warn" continues.
+func TestPermissionDenialAction_ProgrammaticConfig(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  pipeline.AgentRunConfig
+		want pipeline.PermissionDenialAction
+	}{
+		{"nil extra", pipeline.AgentRunConfig{}, pipeline.PermissionDenialFail},
+		{"zero value", pipeline.AgentRunConfig{Extra: &pipeline.ClaudeCodeConfig{}}, pipeline.PermissionDenialFail},
+		{"explicit fail", pipeline.AgentRunConfig{Extra: &pipeline.ClaudeCodeConfig{OnPermissionDenial: pipeline.PermissionDenialFail}}, pipeline.PermissionDenialFail},
+		{"bogus value", pipeline.AgentRunConfig{Extra: &pipeline.ClaudeCodeConfig{OnPermissionDenial: "Warn"}}, pipeline.PermissionDenialFail},
+		{"warn", pipeline.AgentRunConfig{Extra: &pipeline.ClaudeCodeConfig{OnPermissionDenial: pipeline.PermissionDenialWarn}}, pipeline.PermissionDenialWarn},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := permissionDenialAction(c.cfg); got != c.want {
+				t.Errorf("permissionDenialAction = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

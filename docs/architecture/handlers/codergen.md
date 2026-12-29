@@ -50,6 +50,7 @@ the attrs that support that pattern.
 | `mcp_servers` | no | JSON-encoded MCP server list (claude-code backend only). |
 | `allowed_tools` / `disallowed_tools` | no | Tool allowlist/denylist (claude-code). A non-empty `disallowed_tools` makes Claude Code refusals warnings only (#676); `allowed_tools` only pre-approves calls and doesn't. |
 | `permission_mode` | no | claude-code permission mode (default `bypassPermissions` for headless). On the default (with no `tool_access` / `disallowed_tools`), a tool call Claude Code refuses fails the node; any other mode makes refusals warnings only (#676). |
+| `on_permission_denial` | no | claude-code (#749): `fail` (default) fails the node on a tool call Claude Code refused unasked; `warn` only logs the refusal and lets the node finish on its own result (`auto_status`, declared writes, routing). Set it through `params:` until dippin-lang has a typed field. Invalid values fail the node config. |
 | `max_budget_usd` | no | Claude Code budget ceiling. |
 | `acp_agent` | no | ACP agent name (ACP backend). |
 | `writes` | no | Comma-separated declared JSON keys to extract from the response into context. |

@@ -119,6 +119,23 @@ func parseClaudeCodeBudgetAttrs(node *pipeline.Node, ccCfg *pipeline.ClaudeCodeC
 	return applyPermissionMode(node, ccCfg)
 }
 
+// applyOnPermissionDenial parses the on_permission_denial attr (#749): "fail"
+// (default when absent) or "warn". Exact match only — fail-closed on a typo so
+// a misspelled value can never silently warn instead of fail. Not affected by
+// tool_access: a tool_access node already treats refusals as warnings (#676).
+func applyOnPermissionDenial(node *pipeline.Node, ccCfg *pipeline.ClaudeCodeConfig) error {
+	raw := node.AgentConfig(nil).OnPermissionDenial
+	if raw == "" {
+		return nil
+	}
+	switch pipeline.PermissionDenialAction(raw) {
+	case pipeline.PermissionDenialFail, pipeline.PermissionDenialWarn:
+		ccCfg.OnPermissionDenial = pipeline.PermissionDenialAction(raw)
+		return nil
+	}
+	return fmt.Errorf("node %q: invalid on_permission_denial %q (valid: fail, warn)", node.ID, raw)
+}
+
 // applyMaxBudget parses and applies the max_budget_usd attribute if present.
 func applyMaxBudget(node *pipeline.Node, ccCfg *pipeline.ClaudeCodeConfig) error {
 	raw, ok := node.Attrs["max_budget_usd"]

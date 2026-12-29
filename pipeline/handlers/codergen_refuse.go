@@ -49,6 +49,7 @@ func (h *CodergenHandler) refuseToStartOutcome(kind string, node *pipeline.Node,
 			pipeline.ContextKeyResponsePrefix + node.ID: msg,
 			pipeline.ContextKeyNodeCostExceeded:         "",
 			pipeline.ContextKeyNodeNoProgress:           "",
+			pipeline.ContextKeyPermissionDenied:         "",
 		},
 	}
 	if err := pipeline.WriteStageArtifacts(artifactRoot, node.ID, prompt, msg, outcome); err != nil {

@@ -13,6 +13,21 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+### Added
+
+- **`on_permission_denial: warn` for Claude Code nodes (#749).** A node whose
+  tool call Claude Code refused (a `PreToolUse` hook `deny`, a settings rule)
+  used to fail even when the model worked around it and answered
+  `STATUS: success` (#676). `on_permission_denial: warn` logs the refusal and
+  lets the node finish on its own result (`auto_status`, declared writes,
+  normal routing); the default stays `fail`. The attribute arrives through the
+  agent `params:` block until dippin-lang has a typed field. The fail path now
+  also records the refusal count and tool names in the `permission_denied`
+  context key (`2: Bash, Write`, with `(+N more)` past 10 refusals; cleared to
+  `""` by every other agent outcome, like `node_cost_exceeded`) so a
+  conditional edge can route a refused-but-answered node. The key is reserved
+  from declared `writes:`.
+
 ### Fixed
 
 - **`run.json` no longer counts a subgraph agent's tokens twice (#717).** An

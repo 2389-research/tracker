@@ -50,7 +50,28 @@ type ClaudeCodeConfig struct {
 	Tools           []string
 	StrictMCPConfig bool
 	SettingSources  string
+	// OnPermissionDenial selects how a refused tool call Claude Code lists in
+	// permission_denials is treated when the node did not ask for refusals
+	// (#676, #749): "fail" (default) fails the node routably, "warn" logs the
+	// refusal and lets the node finish on its own result. Set from the
+	// on_permission_denial node attribute.
+	OnPermissionDenial PermissionDenialAction
 }
+
+// PermissionDenialAction is the on_permission_denial node attribute's value
+// (#749): what a Claude Code node does with a tool call it refused when the
+// node did not ask for refusals.
+type PermissionDenialAction string
+
+const (
+	// PermissionDenialFail is the default (#676): the node fails routably and
+	// non-retryably, because a headless run has nobody to approve the call.
+	PermissionDenialFail PermissionDenialAction = "fail"
+	// PermissionDenialWarn only logs the refusal. The node's own result decides
+	// the outcome (auto_status, declared writes, normal routing), for nodes
+	// where the model is expected to work around a refused call.
+	PermissionDenialWarn PermissionDenialAction = "warn"
+)
 
 // PermissionMode controls Claude Code's tool approval behavior.
 type PermissionMode string
