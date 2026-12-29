@@ -4,7 +4,6 @@ package pipeline
 
 import (
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -40,6 +39,9 @@ type AgentNodeConfig struct {
 	// should escalate rather than re-run.
 	CostExceededAction string
 	PermissionMode     string
+	// OnPermissionDenial is the raw on_permission_denial attr (#749): "fail"
+	// (default) or "warn". Parsed and validated by the codergen handler.
+	OnPermissionDenial string
 	ACPAgent           string
 
 	// ToolAccess restricts the agent's tool surface. When non-empty (any
@@ -152,6 +154,7 @@ func (n *Node) AgentConfig(graphAttrs map[string]string) AgentNodeConfig {
 	cfg.AllowedTools = n.Attrs["allowed_tools"]
 	cfg.DisallowedTools = n.Attrs["disallowed_tools"]
 	cfg.PermissionMode = n.Attrs["permission_mode"]
+	cfg.OnPermissionDenial = n.Attrs["on_permission_denial"]
 	cfg.ToolAccess = n.Attrs["tool_access"]
 	cfg.ACPAgent = n.Attrs["acp_agent"]
 	cfg.CostExceededAction = n.Attrs["cost_exceeded_action"]
@@ -357,28 +360,6 @@ func (n *Node) applyWritablePathsAndCommitOnly(cfg *AgentNodeConfig) {
 	if v, ok := n.Attrs["commit_only"]; ok {
 		cfg.CommitOnly = parseBoolAttr(v)
 	}
-}
-
-// splitCommaNoEmpty splits s on commas, trims whitespace from each entry, and
-// drops empty entries. Mirrors dippin's parser/parse_nodes.go splitCommaNoEmpty
-// so the round-trip from .dip → IR → adapter → AgentNodeConfig produces identical
-// slices regardless of which path was taken.
-func splitCommaNoEmpty(s string) []string {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
 }
 
 // ToolNodeConfig is a typed view over a tool node's attributes. Tool nodes

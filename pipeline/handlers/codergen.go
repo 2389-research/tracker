@@ -329,12 +329,18 @@ func (h *CodergenHandler) buildClaudeCodeConfig(node *pipeline.Node) (*pipeline.
 		// Default to bypassPermissions for headless pipeline use. Without this,
 		// the Claude CLI may prompt for interactive approval and hang.
 		PermissionMode: pipeline.PermissionBypassPermissions,
+		// #676/#749: an unasked refusal fails the node unless the author opts
+		// into on_permission_denial: warn.
+		OnPermissionDenial: pipeline.PermissionDenialFail,
 	}
 
 	if err := parseClaudeCodeToolAttrs(node, ccCfg); err != nil {
 		return nil, err
 	}
 	if err := parseClaudeCodeBudgetAttrs(node, ccCfg); err != nil {
+		return nil, err
+	}
+	if err := applyOnPermissionDenial(node, ccCfg); err != nil {
 		return nil, err
 	}
 	return ccCfg, nil
@@ -430,6 +436,7 @@ func (h *CodergenHandler) buildNodeCostExceededOutcome(node *pipeline.Node, pctx
 			pipeline.ContextKeyResponsePrefix + node.ID: msg,
 			pipeline.ContextKeyNodeCostExceeded:         "true",
 			pipeline.ContextKeyNodeNoProgress:           "", // clear sibling guard flag
+			pipeline.ContextKeyPermissionDenied:         "", // clear sibling guard flag
 		},
 		Stats: buildSessionStats(sessResult),
 	}
@@ -467,6 +474,7 @@ func (h *CodergenHandler) buildNoProgressOutcome(node *pipeline.Node, pctx *pipe
 			pipeline.ContextKeyResponsePrefix + node.ID: msg,
 			pipeline.ContextKeyNodeCostExceeded:         "", // clear sibling guard flag
 			pipeline.ContextKeyNodeNoProgress:           "true",
+			pipeline.ContextKeyPermissionDenied:         "", // clear sibling guard flag
 		},
 		Stats: buildSessionStats(sessResult),
 	}
@@ -514,6 +522,7 @@ func (h *CodergenHandler) buildEmptyResponseOutcome(node *pipeline.Node, prompt,
 			// persist into downstream conditional routing.
 			pipeline.ContextKeyNodeCostExceeded: "",
 			pipeline.ContextKeyNodeNoProgress:   "",
+			pipeline.ContextKeyPermissionDenied: "",
 		},
 		Stats: buildSessionStats(sessResult),
 	}
@@ -550,6 +559,8 @@ func (h *CodergenHandler) buildSuccessOutcome(node *pipeline.Node, prompt, artif
 			// persist into downstream routing on subsequent nodes/retries.
 			pipeline.ContextKeyNodeCostExceeded: "",
 			pipeline.ContextKeyNodeNoProgress:   "",
+			// #749: a clean run clears a refusal from an earlier attempt.
+			pipeline.ContextKeyPermissionDenied: "",
 		},
 		Stats: buildSessionStats(sessResult),
 	}

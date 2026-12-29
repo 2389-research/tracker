@@ -99,6 +99,13 @@ const (
 	// fires; cleared to "" by all other outcome paths. (#304)
 	ContextKeyNodeNoProgress = "node_no_progress"
 
+	// ContextKeyPermissionDenied records the Claude Code tool calls refused on
+	// the current node when it failed for that reason (#676, #749): the
+	// refusal count and the refused tool names, e.g. "2: Bash, Write". Cleared
+	// to "" by every other outcome path so downstream routing sees a clean
+	// state after a clean run.
+	ContextKeyPermissionDenied = "permission_denied"
+
 	// Turn-breach classification values (#303).
 	TurnBreachClassPathological     = "pathological"      // loop / no-progress → stop
 	TurnBreachClassVerifiedGreen    = "verified_green"    // breach verify passed → advance as success

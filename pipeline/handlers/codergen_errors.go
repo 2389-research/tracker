@@ -87,7 +87,7 @@ func (h *CodergenHandler) handleRunError(runErr error, node *pipeline.Node, prom
 	// rule, so fail routably, keeping the session's stats.
 	var denied *permissionDeniedError
 	if errors.As(runErr, &denied) {
-		return h.permissionDeniedOutcome(runErr, node, prompt, artifactRoot, sessResult, collector)
+		return h.permissionDeniedOutcome(runErr, denied, node, prompt, artifactRoot, sessResult, collector)
 	}
 
 	outcome := pipeline.Outcome{
@@ -99,6 +99,7 @@ func (h *CodergenHandler) handleRunError(runErr error, node *pipeline.Node, prom
 			// persist into downstream conditional routing.
 			pipeline.ContextKeyNodeCostExceeded: "",
 			pipeline.ContextKeyNodeNoProgress:   "",
+			pipeline.ContextKeyPermissionDenied: "",
 		},
 		Stats: buildSessionStats(sessResult),
 	}
@@ -125,8 +126,10 @@ func (h *CodergenHandler) jailRefusedOutcome(runErr error, node *pipeline.Node, 
 // permissionDeniedOutcome builds the routable OutcomeFail for a claude-code
 // node whose tool calls Claude Code refused unasked (#676). Unlike a jail
 // refusal a session ran, so its stats and transcript are kept; last_response
-// carries the refusal message so an escalation gate can show it.
-func (h *CodergenHandler) permissionDeniedOutcome(runErr error, node *pipeline.Node, prompt, artifactRoot string, sessResult agent.SessionResult, collector *transcriptCollector) (pipeline.Outcome, error) {
+// carries the refusal message so an escalation gate can show it, and
+// permission_denied carries the count and tool names so a conditional edge can
+// route a refused-but-answered node (#749).
+func (h *CodergenHandler) permissionDeniedOutcome(runErr error, denied *permissionDeniedError, node *pipeline.Node, prompt, artifactRoot string, sessResult agent.SessionResult, collector *transcriptCollector) (pipeline.Outcome, error) {
 	msg := fmt.Sprintf("node %q: %v", node.ID, runErr)
 	outcome := pipeline.Outcome{
 		Status:        pipeline.OutcomeFail,
@@ -136,6 +139,7 @@ func (h *CodergenHandler) permissionDeniedOutcome(runErr error, node *pipeline.N
 			pipeline.ContextKeyResponsePrefix + node.ID: msg,
 			pipeline.ContextKeyNodeCostExceeded:         "",
 			pipeline.ContextKeyNodeNoProgress:           "",
+			pipeline.ContextKeyPermissionDenied:         permissionDeniedSummary(denied.denials),
 		},
 		Stats: buildSessionStats(sessResult),
 	}

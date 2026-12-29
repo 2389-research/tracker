@@ -72,6 +72,7 @@ func TestValidateVariableAvailability_EngineProvidedKeysNotFlagged(t *testing.T)
 		"tool_stdout", "tool_stderr", "tool_marker", "tool_marker_error",
 		"tool_route", "suggested_next_nodes", "turn_limit_msg",
 		"turn_breach_class", "node_cost_exceeded", "node_no_progress",
+		"permission_denied",
 		"episode_summary", "episode_summaries", "interview_questions",
 		"interview_answers", "last_cost", "last_turns", "writes_error",
 		"writes_warning", "completed_summary", "parallel.results",

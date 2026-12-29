@@ -1561,6 +1561,16 @@ func TestExtractAgentAttrs_ZeroValueFieldsOmitted(t *testing.T) {
 	}
 }
 
+// #749: the attribute is delivered from a .dip agent `params:` block until
+// dippin-lang has a typed field.
+func TestExtractAgentAttrs_OnPermissionDenialParam(t *testing.T) {
+	attrs := map[string]string{}
+	extractAgentAttrs(ir.AgentConfig{Params: map[string]string{"on_permission_denial": "warn"}}, attrs)
+	if attrs["on_permission_denial"] != "warn" {
+		t.Errorf("on_permission_denial = %q, want warn from params", attrs["on_permission_denial"])
+	}
+}
+
 func TestExtractAgentAttrs_LastResponseTruncate(t *testing.T) {
 	attrs := make(map[string]string)
 	extractAgentAttrs(ir.AgentConfig{LastResponseTruncate: 500}, attrs)

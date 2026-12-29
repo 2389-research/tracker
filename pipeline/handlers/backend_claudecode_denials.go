@@ -84,10 +84,25 @@ func refusalsExpected(cfg pipeline.AgentRunConfig) bool {
 		len(cc.DisallowedTools) > 0
 }
 
+// permissionDenialAction returns the node's on_permission_denial setting
+// (#749). Absent, empty and "fail" all fail the node; only an explicit "warn"
+// continues. Anything else is treated as fail (fail-closed): an invalid value
+// is already rejected at config parse, and a programmatic caller passing an
+// unknown value must not get the softer behavior by accident.
+func permissionDenialAction(cfg pipeline.AgentRunConfig) pipeline.PermissionDenialAction {
+	cc, _ := cfg.Extra.(*pipeline.ClaudeCodeConfig)
+	if cc != nil && cc.OnPermissionDenial == pipeline.PermissionDenialWarn {
+		return pipeline.PermissionDenialWarn
+	}
+	return pipeline.PermissionDenialFail
+}
+
 // checkPermissionDenials logs every refused call and returns a
 // permissionDeniedError when the node did not ask for refusals. The refused
 // calls' tool_result errors already reach the TUI and transcript as tool
-// errors; this adds the stderr line and the outcome.
+// errors; this adds the stderr line and the outcome. A node with
+// on_permission_denial: warn (#749) skips the failure and lets its own result
+// decide the outcome.
 func checkPermissionDenials(state *runState) error {
 	if len(state.permissionDenials) == 0 {
 		return nil
@@ -98,5 +113,27 @@ func checkPermissionDenials(state *runState) error {
 	if state.refusalsExpected {
 		return nil
 	}
+	if state.onPermissionDenial == pipeline.PermissionDenialWarn {
+		diag.Warnf("[claude-code] on_permission_denial: warn — continuing after %d refused tool call(s)", len(state.permissionDenials))
+		return nil
+	}
 	return &permissionDeniedError{denials: state.permissionDenials}
+}
+
+// permissionDeniedSummary renders the permission_denied context value (#749):
+// the refusal count and the refused tool names, capped at denialListLimit
+// names like the failure message. Example: "2: Bash, Write".
+func permissionDeniedSummary(denials []permissionDenial) string {
+	names := make([]string, 0, len(denials))
+	for i, d := range denials {
+		if i == denialListLimit {
+			break
+		}
+		names = append(names, d.ToolName)
+	}
+	summary := fmt.Sprintf("%d: %s", len(denials), strings.Join(names, ", "))
+	if extra := len(denials) - denialListLimit; extra > 0 {
+		summary += fmt.Sprintf(" (+%d more)", extra)
+	}
+	return summary
 }
