@@ -45,6 +45,10 @@ chas() { contains "$(calls)" "$1"; }
 TAB=$'\t'
 # A Go stack so the language-native gate is observable next to make.
 touch "$WORK/go.mod"
+# A changed .go file keeps the Go stack in milestone scope (#758: a known
+# range with no changed .go files skips the stack, so this suite's Go gates
+# need a package the milestone changed).
+printf 'package main\n\nfunc main() {}\n' > "$WORK/main.go"
 
 # V8. Makefile parsing: `build-ci:` and `ci := x` must NOT match; `check lint:`
 #     matches `check`; a failing make (native exit 2) collapses to 1 (#320).

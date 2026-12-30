@@ -35,6 +35,10 @@ G -c init.defaultBranch=main init -q
 mkdir -p "$WORK/.ai/build" "$WORK/.ai/milestones"
 printf '.ai/\n' > "$WORK/.gitignore"
 touch "$WORK/go.mod"
+# A changed .go file puts the Go stack in milestone scope (#758: a known
+# range with no changed .go files skips the stack, so the shim's `go test`
+# needs a package this milestone changed).
+printf 'package main\n\nfunc main() {}\n' > "$WORK/main.go"
 cp "$LIB_DIR/verify.sh" "$WORK/.ai/build/verify.sh"
 cp "$LIB_DIR/ci-probe.sh" "$WORK/.ai/build/ci-probe.sh"
 set_red()   { set_rc go test 1; }
@@ -89,6 +93,14 @@ check "green after red resets"       "0" "$(cat "$COUNTER")"
 rm -f "$COUNTER"
 cat > "$STATE/bin/go" <<'SHIM'
 #!/bin/sh
+if [ "$1" = list ]; then
+  case "$*" in
+    *TestGoFiles*) echo 1 ;;
+    *.Deps*) ;;
+    *) for a; do case "$a" in .|./*) echo "$a" ;; esac; done ;;
+  esac
+  exit 0
+fi
 if [ "$1" = test ]; then
   p=$PPID
   while [ "$p" -gt 1 ]; do
