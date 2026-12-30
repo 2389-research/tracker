@@ -247,7 +247,10 @@ func validateGlobEntry(g string) error {
 // The glob must already pass validateGlobEntry; callers invoke this inside
 // the G1 authoring gate after ValidateWritablePaths.
 func IsFileScopedGlob(g string) bool {
-	segs := strings.Split(g, "/")
+	// Classify the cleaned form: that is what setupJail stores and what
+	// Landlock sees, so "dir/**/" and "workspace/**/." clean to an accepted
+	// "**"-ending glob rather than refusing a shape that is already safe.
+	segs := strings.Split(path.Clean(g), "/")
 	return segs[len(segs)-1] != "**"
 }
 

@@ -43,6 +43,10 @@ func TestIsFileScopedGlob(t *testing.T) {
 		{".ai/sprints/**", false},
 		{"dir/**", false},
 		{"./workspace/**", false},
+		// Classified on the cleaned form (what Landlock sees): a trailing
+		// slash or "/*." suffix on an already-** glob is still accepted.
+		{"dir/**/", false},
+		{"workspace/**/.", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.glob, func(t *testing.T) {
