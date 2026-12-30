@@ -75,8 +75,9 @@ interleaved with harness internals.
   `security.allowContent = ["^text/html$"]`, whitelisting the raw `.html`
   pages under `site/content/`. Hugo 0.162+ denies `text/html` content by
   default, so local `cd site && hugo server` failed while CI (pinned to Hugo
-  0.161.1) still deployed. The explicit allowlist still denies `text/org` and
-  builds identically on 0.161.1.
+  0.161.1) still deployed. On Hugo 0.162+, the explicit allowlist denies
+  `text/org`. Hugo 0.161.1 does not define `security.allowContent`, so the key
+  has no effect there.
 
 - **`run.json` no longer counts a subgraph agent's tokens twice (#717).** An
   agent nested in a `subgraph` / `manager_loop` child reported the same work

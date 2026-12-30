@@ -36,7 +36,8 @@ keepDefaultAttrVals = true
 [security]
 # site/content holds raw HTML pages; Hugo >= 0.162 denies text/html content
 # by default, which breaks local `hugo server` on newer versions. Allow only
-# that format so text/org stays denied.
+# that format so text/org stays denied on Hugo >= 0.162. Hugo 0.161.1, which CI
+# pins, does not define `security.allowContent`, so this setting has no effect there.
 allowContent = ["^text/html$"]
 
 [taxonomies]
