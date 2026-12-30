@@ -13,6 +13,8 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-30
+
 ### Added
 
 - **Session stop reasons reach hosts (#754).** `agent.EventSessionEnd` now
@@ -92,6 +94,27 @@ interleaved with harness internals.
   advances — keep the full budget. Signature state persists in the checkpoint
   (`restart_signatures`, `last_failure`) and resets with the per-target budget
   when an enclosing loop advances (#643).
+
+### Changed
+
+- **Unmatched freeform replies on labeled human gates no longer route by lexical target order (#721).** A freeform reply (including a zero-question interview fallback) that matches no edge label now takes an unconditional outgoing edge labeled `other` when one is declared; otherwise the gate fails with an error naming it. Both paths emit `conditional_fallthrough` (priority `other`) for `tracker diagnose`. Existing workflows that rely on arbitrary typed text at a labeled gate must add an `other`-labeled edge.
+
+- **dippin-lang v0.83.0 → v0.84.0 (#745).** Catalog data only; the `pricing`
+  API is unchanged. Mistral `mistral-large-4` (and its `mistral-large-4-0`
+  alias) is about half price — input $1.36 → $0.70, output $4.18 → $2.10,
+  cached input $0.14 → $0.07 per MTok (a launch discount that lapsed without
+  the price reverting), so cost estimates for that model drop ~50%. Adds the
+  Mistral-hosted `deepseek-v4-1-flash-1017` (preview maturity, so excluded from
+  `ResolveAlias`; $0.30 input / $1.20 output / $0.007 cached input per MTok,
+  1M context, 128K max output, tools + reasoning, text-only). No tracker
+  catalog or fixture references either model, so cost assertions are unchanged.
+  `PinnedDippinVersion` and the generated `models-table.html` bumped to match.
+
+- **Without a terminal, human gates pause instead of reading stdin.** A
+  script that piped answers into the console prompt now gets exit 4 at the
+  first gate; pass `--gates console` for the old behaviour. A `--json` run
+  also pauses, even at a terminal (it used to open the inline gate modal). `--auto-approve`,
+  `--autopilot` and `--webhook-url` are unchanged.
 
 ### Fixed
 
@@ -195,27 +218,6 @@ interleaved with harness internals.
   children's spend. Logs written before this fix still carry both ids, so a run
   assembled from one keeps its inflated `.totals` — the figure is recorded at
   emission time, not recomputed from the agent's identity.
-
-### Changed
-
-- **Unmatched freeform replies on labeled human gates no longer route by lexical target order (#721).** A freeform reply (including a zero-question interview fallback) that matches no edge label now takes an unconditional outgoing edge labeled `other` when one is declared; otherwise the gate fails with an error naming it. Both paths emit `conditional_fallthrough` (priority `other`) for `tracker diagnose`. Existing workflows that rely on arbitrary typed text at a labeled gate must add an `other`-labeled edge.
-
-- **dippin-lang v0.83.0 → v0.84.0 (#745).** Catalog data only; the `pricing`
-  API is unchanged. Mistral `mistral-large-4` (and its `mistral-large-4-0`
-  alias) is about half price — input $1.36 → $0.70, output $4.18 → $2.10,
-  cached input $0.14 → $0.07 per MTok (a launch discount that lapsed without
-  the price reverting), so cost estimates for that model drop ~50%. Adds the
-  Mistral-hosted `deepseek-v4-1-flash-1017` (preview maturity, so excluded from
-  `ResolveAlias`; $0.30 input / $1.20 output / $0.007 cached input per MTok,
-  1M context, 128K max output, tools + reasoning, text-only). No tracker
-  catalog or fixture references either model, so cost assertions are unchanged.
-  `PinnedDippinVersion` and the generated `models-table.html` bumped to match.
-
-- **Without a terminal, human gates pause instead of reading stdin.** A
-  script that piped answers into the console prompt now gets exit 4 at the
-  first gate; pass `--gates console` for the old behaviour. A `--json` run
-  also pauses, even at a terminal (it used to open the inline gate modal). `--auto-approve`,
-  `--autopilot` and `--webhook-url` are unchanged.
 
 ## [0.82.0] - 2026-10-27
 
