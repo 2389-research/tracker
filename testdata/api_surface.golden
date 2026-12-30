@@ -26,6 +26,7 @@ const SuggestionAutoStatusMissing SuggestionKind
 const SuggestionBudget SuggestionKind
 const SuggestionConditionalFallthrough SuggestionKind
 const SuggestionCostAsymmetry SuggestionKind
+const SuggestionDeterministicRestart SuggestionKind
 const SuggestionEscalateLimit SuggestionKind
 const SuggestionFallbackLatched SuggestionKind
 const SuggestionGoTest SuggestionKind

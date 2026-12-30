@@ -62,10 +62,28 @@ func processActivityLine(raw string, secureUsed bool, seq *int, anomalies *runti
 	return halt
 }
 
+// recordDeterministicRestartEvent captures a deterministic restart abort
+// (#753/#769) from the run's terminal pipeline_failed line, whose error (or
+// message, when no error field was written) is DeterministicRestartError's
+// text: "deterministic failure: <signature> repeated <K> times".
+func recordDeterministicRestartEvent(entry diagnoseEntry, anomalies *runtimeAnomalies) {
+	if pipeline.PipelineEventType(entry.Type) != pipeline.EventPipelineFailed {
+		return
+	}
+	text := entry.Error
+	if text == "" {
+		text = entry.Message
+	}
+	if dr, ok := parseDeterministicRestartLog(text); ok {
+		anomalies.DeterministicRestarts = append(anomalies.DeterministicRestarts, dr)
+	}
+}
+
 // recordAnomalyEvent appends the runtime anomaly (if any) carried by entry to
 // anomalies, assigning each a monotonically increasing seq so the suggestion
 // builder can merge the anomaly streams in chronological order.
 func recordAnomalyEvent(entry diagnoseEntry, seq *int, anomalies *runtimeAnomalies) {
+	recordDeterministicRestartEvent(entry, anomalies)
 	switch pipeline.PipelineEventType(entry.Type) {
 	case pipeline.EventToolOutputTruncated:
 		*seq++

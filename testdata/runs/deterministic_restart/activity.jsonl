@@ -1,0 +1,10 @@
+{"ts":"2026-12-30T11:00:00Z","type":"pipeline_started"}
+{"ts":"2026-12-30T11:00:01Z","type":"stage_started","node_id":"check"}
+{"ts":"2026-12-30T11:00:02Z","type":"stage_failed","node_id":"check","message":"node \"check\" failed","error":"exit 1: tests red"}
+{"ts":"2026-12-30T11:00:02Z","type":"loop_restart","node_id":"a","message":"loop detected, restarting from \"a\" (restart 1/5)"}
+{"ts":"2026-12-30T11:00:03Z","type":"stage_started","node_id":"check"}
+{"ts":"2026-12-30T11:00:04Z","type":"stage_failed","node_id":"check","message":"node \"check\" failed","error":"exit 1: tests red"}
+{"ts":"2026-12-30T11:00:04Z","type":"loop_restart","node_id":"a","message":"loop detected, restarting from \"a\" (restart 2/5)"}
+{"ts":"2026-12-30T11:00:05Z","type":"stage_started","node_id":"check"}
+{"ts":"2026-12-30T11:00:06Z","type":"stage_failed","node_id":"check","message":"node \"check\" failed","error":"exit 1: tests red"}
+{"ts":"2026-12-30T11:00:06Z","type":"pipeline_failed","message":"deterministic failure: check: exit 1: tests red repeated 2 times","error":"deterministic failure: check: exit 1: tests red repeated 2 times","terminal_status":"fail"}

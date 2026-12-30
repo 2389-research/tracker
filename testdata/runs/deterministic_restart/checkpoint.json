@@ -1,0 +1,12 @@
+{
+  "run_id": "deterministic-restart-run",
+  "completed_nodes": ["s", "a", "check"],
+  "current_node": "check",
+  "retry_counts": {},
+  "restart_count": 2,
+  "restart_counts": {"a": 2},
+  "restart_signatures": {"a": {"signature": "check: exit 1: tests red", "count": 2}},
+  "last_failure": {"node_id": "check", "signature": "check: exit 1: tests red"},
+  "halted_at": "check",
+  "timestamp": "2026-12-30T11:00:06Z"
+}

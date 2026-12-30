@@ -157,6 +157,12 @@ const (
 	// suspect lines and the audit-log path so operators can
 	// investigate.
 	SuggestionAuditLogInjection SuggestionKind = "audit_log_injection"
+	// SuggestionDeterministicRestart fires when the run ended in the
+	// engine's deterministic restart fail-fast (#753): a loop repeated the
+	// same failure signature K times and aborted before spending
+	// max_restarts. Names the repeated signature and the failing node and
+	// points at fixing the cause (not at raising the restart budget).
+	SuggestionDeterministicRestart SuggestionKind = "deterministic_restart"
 )
 
 // Diagnose analyzes a run directory and returns a structured report.
@@ -265,6 +271,10 @@ type runtimeAnomalies struct {
 	// BudgetResets records restart_budget_reset events (#643) in log order;
 	// surfaced verbatim as DiagnoseReport.RestartBudgetResets.
 	BudgetResets []RestartBudgetReset
+	// DeterministicRestarts records pipeline_failed terminal lines whose
+	// error is the deterministic restart fail-fast (#753/#769), in log
+	// order; each raises a SuggestionDeterministicRestart.
+	DeterministicRestarts []deterministicRestartObservation
 	// AuditLogPath is the on-disk path the scan read from. Surfaced in
 	// the SuggestionAuditLogInjection message so operators know which
 	// file to inspect. Empty when the activity log didn't exist.

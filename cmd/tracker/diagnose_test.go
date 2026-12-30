@@ -5,6 +5,7 @@ package main
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -143,5 +144,46 @@ func TestPrintDiagnoseReport_NoOverrideSectionWhenEmpty(t *testing.T) {
 	}
 	if !strings.Contains(out, "No failures found") {
 		t.Errorf("expected clean-run early-return, got:\n%s", out)
+	}
+}
+
+// TestRunDiagnose_DeterministicRestartSuggestion pins the CLI surface for
+// #769: a run whose activity log ends in the deterministic restart fail-fast
+// prints the actionable suggestion naming the repeated signature.
+func TestRunDiagnose_DeterministicRestartSuggestion(t *testing.T) {
+	t.Setenv("TRACKER_AUDIT_DIR", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+
+	const runID = "deterministic-restart-cli"
+	workdir := t.TempDir()
+	runDir := filepath.Join(workdir, ".tracker", "runs", runID)
+	if err := os.MkdirAll(filepath.Join(runDir, "check"), 0o755); err != nil {
+		t.Fatalf("mkdir run dir: %v", err)
+	}
+	files := map[string]string{
+		"checkpoint.json":   `{"run_id":"` + runID + `","completed_nodes":["check"],"current_node":"check","retry_counts":{},"restart_count":2,"halted_at":"check"}`,
+		"check/status.json": `{"outcome":"fail","context_updates":{"outcome":"fail"}}`,
+		"activity.jsonl": strings.Join([]string{
+			`{"ts":"2026-12-30T11:00:00Z","type":"pipeline_started"}`,
+			`{"ts":"2026-12-30T11:00:01Z","type":"stage_started","node_id":"check"}`,
+			`{"ts":"2026-12-30T11:00:02Z","type":"stage_failed","node_id":"check","error":"exit 1: tests red"}`,
+			`{"ts":"2026-12-30T11:00:03Z","type":"pipeline_failed","message":"deterministic failure: check: exit 1: tests red repeated 2 times","error":"deterministic failure: check: exit 1: tests red repeated 2 times","terminal_status":"fail"}`,
+		}, "\n") + "\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(runDir, name), []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	out := captureDiagnoseStdout(t, func() {
+		if err := runDiagnose(workdir, runID); err != nil {
+			t.Errorf("runDiagnose: %v", err)
+		}
+	})
+	for _, want := range []string{"deterministic restart fail-fast", "check: exit 1: tests red", "max_restarts", "tracker -r"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("diagnose output missing %q:\n%s", want, out)
+		}
 	}
 }

@@ -30,6 +30,19 @@ interleaved with harness internals.
   positive integer; the engine fails the run on an invalid value rather than
   defaulting).
 
+- **`tracker diagnose` and `ClassifyFailure` name a deterministic restart
+  abort (#769).** A run that ends in the #753 deterministic restart fail-fast
+  now classifies in `ClassifyFailure` as `Kind: "deterministic_restart"` —
+  "Loop aborted — the same failure kept repeating", naming the loop target and
+  repeated signature and pointing at the failing node rather than at
+  `max_restarts` — instead of the `generic` "Run failed" cause. The typed
+  abort is checked before the billing text scan, so a repeated failure whose
+  detail quotes a quota message still reads as a loop abort. `tracker
+  diagnose` detects the fail-fast from the terminal `pipeline_failed` line's
+  `deterministic failure: <signature> repeated <K> times` text and raises a
+  `deterministic_restart` suggestion naming the repeated signature and the
+  failing node, with the fix (raising `max_restarts` will not help).
+
 ### Fixed
 
 - **Deterministic restart fail-fast counts alternating failing nodes (#768).**

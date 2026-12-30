@@ -22,7 +22,33 @@ func buildSuggestions(failures []NodeFailure, halt *BudgetHalt, anomalies runtim
 	out = append(out, statusMissingSuggestions(anomalies)...)
 	out = append(out, toolTimeoutSuggestions(anomalies)...)
 	out = append(out, fallbackLatchSuggestions(anomalies)...)
+	out = append(out, deterministicRestartSuggestions(anomalies)...)
 	out = append(out, jailDegradedSuggestions(anomalies)...)
+	return out
+}
+
+// deterministicRestartSuggestions emits one suggestion for a run that ended in
+// the deterministic restart fail-fast (#753/#769): the loop repeated the same
+// failure signature and aborted instead of spending the rest of max_restarts.
+// The copy names the repeated signature and the failing node and points at the
+// fix — raising max_restarts cannot converge on a repeated failure. Repeated
+// signatures (a resume that aborted the same way again) collapse to one.
+func deterministicRestartSuggestions(anomalies runtimeAnomalies) []Suggestion {
+	seen := map[string]bool{}
+	var out []Suggestion
+	for _, dr := range anomalies.DeterministicRestarts {
+		if seen[dr.Signature] {
+			continue
+		}
+		seen[dr.Signature] = true
+		where := "the failing node named in the signature"
+		if dr.FailingNode != "" {
+			where = fmt.Sprintf("node %q", dr.FailingNode)
+		}
+		msg := fmt.Sprintf("The engine aborted the loop after repeating the same failure %d times: %q. This is the deterministic restart fail-fast: more restarts cannot converge on a repeated failure, so fix %s (its tool command, prompt, or input), then re-run or resume with `tracker -r`. Raising max_restarts will not help.",
+			dr.Repeated, dr.Signature, where)
+		out = append(out, Suggestion{NodeID: dr.FailingNode, Kind: SuggestionDeterministicRestart, Message: msg})
+	}
 	return out
 }
 
