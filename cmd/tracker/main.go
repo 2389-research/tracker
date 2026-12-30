@@ -88,6 +88,11 @@ type runConfig struct {
 	// "config", "none"). Empty defers to the shell-only TRACKER_ENV_FILES,
 	// then to "all" (#659).
 	envFiles string
+	// profile is --profile: an overlay bundle of run-flag presets (#463) —
+	// interactive (today's defaults), overnight, or ci. Empty = no profile.
+	// Applied after flag parsing to the flags the operator did not set;
+	// see profiles.go.
+	profile string
 }
 
 type commandMode string
