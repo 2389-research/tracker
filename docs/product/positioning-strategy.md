@@ -102,7 +102,7 @@ If it fires, **prefer Option C** unless the command itself must change.
 1. Standardize on **"Tracker by 2389"** in titles / metadata / README H1 (copy only).
 2. Stand up **`tracker.2389.ai`** (free subdomain) redirecting to docs; add a `CNAME`.
 3. Qualify "Dippin" once at first mention.
-4. Recon 3–5 coined candidate directions + availability (feeds the gate, commits to nothing).
+4. Recon 3–5 coined candidate directions + availability (feeds the gate, commits to nothing) → facts are in [`research/585-name-candidates.md`](research/585-name-candidates.md).
 
 ---
 
