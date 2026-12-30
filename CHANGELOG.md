@@ -24,7 +24,9 @@ interleaved with harness internals.
   `--fail-on-override`. A flag you pass explicitly always wins over the
   profile (`--profile ci --max-wall-time 30m` yields 30m): precedence is flag
   defaults, the workflow `defaults:` block, the `--profile` overlay, then
-  explicit CLI flags. No profile sets a tool-safety escape hatch
+  explicit CLI flags. One pre-existing exception: an explicit zero on a budget
+  flag (`--max-wall-time 0`) means "unset", so a workflow `defaults:` cap still
+  applies to it. No profile sets a tool-safety escape hatch
   (`--bypass-denylist`, `--tool-allowlist`, `--tool-denylist-add`,
   `--force-bundle-mismatch`) or a token/cost cap (`--max-tokens`,
   `--max-cost`) — those stay operator decisions or live in the workflow. An
