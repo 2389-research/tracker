@@ -563,6 +563,10 @@ func (e *Engine) applyOutcome(s *runState, currentNodeID string, outcome *Outcom
 	s.lastOutcome = *outcome
 
 	s.pctx.Merge(outcome.ContextUpdates)
+	s.pctx.SetInternal(internalKeyFreeformFallback, "")
+	if outcome.FreeformFallback {
+		s.pctx.SetInternal(internalKeyFreeformFallback, "true")
+	}
 
 	isGate := isGoalGate(e.nodeOrDefault(currentNodeID))
 	if isGate {

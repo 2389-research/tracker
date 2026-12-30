@@ -532,6 +532,9 @@ func TestHumanHandler_InterviewMode_ZeroQuestions(t *testing.T) {
 	if outcome.Status != pipeline.OutcomeSuccess {
 		t.Errorf("expected success, got %q", outcome.Status)
 	}
+	if !outcome.FreeformFallback {
+		t.Error("expected zero-question interview fallback to mark the outcome as freeform fallback")
+	}
 	// Falls back to freeform — human_response should be set (auto-approved)
 	resp, ok := outcome.ContextUpdates[pipeline.ContextKeyHumanResponse]
 	if !ok || resp == "" {

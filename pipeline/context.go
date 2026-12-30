@@ -145,6 +145,9 @@ const (
 	// run carries the resumed ID rather than the freshly generated one. Any
 	// future write must preserve that ordering.
 	InternalKeyRunID = "_run_id"
+	// internalKeyFreeformFallback marks that the current node fell back from
+	// interview mode to freeform input (#721). Set per outcome by applyOutcome.
+	internalKeyFreeformFallback = "_freeform_fallback"
 )
 
 // PipelineContext is a thread-safe key-value store shared across all pipeline
