@@ -1,46 +1,11 @@
-// ABOUTME: Small graph-attribute readers used to fall back to workflow-level
-// ABOUTME: defaults (budget, timeouts, opt-in flags) when a Config field is zero.
+// ABOUTME: Budget-limit defaults read from workflow-level graph attrs when a
+// ABOUTME: Config field is zero; attr parsing moved to internal/attrs (#450).
 package tracker
 
 import (
-	"strconv"
-	"time"
-
+	"github.com/2389-research/tracker/internal/attrs"
 	"github.com/2389-research/tracker/pipeline"
 )
-
-// positiveIntAttr returns the positive int value of graph.Attrs[key], or 0 when
-// absent, unparseable, or non-positive (leaving the caller's field unchanged).
-func positiveIntAttr(graph *pipeline.Graph, key string) int {
-	if v, ok := graph.Attrs[key]; ok {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
-	}
-	return 0
-}
-
-// positiveDurationAttr returns the positive duration value of graph.Attrs[key],
-// or 0 when absent, unparseable, or non-positive.
-func positiveDurationAttr(graph *pipeline.Graph, key string) time.Duration {
-	if v, ok := graph.Attrs[key]; ok {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			return d
-		}
-	}
-	return 0
-}
-
-// boolAttr returns the parsed bool value of graph.Attrs[key], or false when
-// absent or unparseable (malformed values stay default-off, never mis-enabled).
-func boolAttr(graph *pipeline.Graph, key string) bool {
-	if v, ok := graph.Attrs[key]; ok {
-		if b, err := strconv.ParseBool(v); err == nil {
-			return b
-		}
-	}
-	return false
-}
 
 // ResolveBudgetLimits fills any zero field on cfg from the matching
 // workflow-level default in graph.Attrs. Config values take precedence —
@@ -58,22 +23,22 @@ func ResolveBudgetLimits(cfg pipeline.BudgetLimits, graph *pipeline.Graph) pipel
 		return cfg
 	}
 	if cfg.MaxTotalTokens == 0 {
-		cfg.MaxTotalTokens = positiveIntAttr(graph, "max_total_tokens")
+		cfg.MaxTotalTokens = attrs.PositiveInt(graph.Attrs, "max_total_tokens")
 	}
 	if cfg.MaxCostCents == 0 {
-		cfg.MaxCostCents = positiveIntAttr(graph, "max_cost_cents")
+		cfg.MaxCostCents = attrs.PositiveInt(graph.Attrs, "max_cost_cents")
 	}
 	if cfg.MaxWallTime == 0 {
-		cfg.MaxWallTime = positiveDurationAttr(graph, "max_wall_time")
+		cfg.MaxWallTime = attrs.PositiveDuration(graph.Attrs, "max_wall_time")
 	}
 	if cfg.StallTimeout == 0 {
-		cfg.StallTimeout = positiveDurationAttr(graph, "stall_timeout")
+		cfg.StallTimeout = attrs.PositiveDuration(graph.Attrs, "stall_timeout")
 	}
 	// Opt-in sleep-awareness (#422). A bool can't use the == 0 zero gate, so a
 	// Config value of true wins; otherwise consult the attr. A malformed bool
 	// falls through to the default (off) — it does not silently mis-enable.
 	if !cfg.SleepAware {
-		cfg.SleepAware = boolAttr(graph, "sleep_aware_budget")
+		cfg.SleepAware = attrs.Bool(graph.Attrs, "sleep_aware_budget")
 	}
 	return cfg
 }

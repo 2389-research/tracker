@@ -37,7 +37,7 @@ func TestParseDOTSourceDeprecationRoutesToSink(t *testing.T) {
 	SetDiagnosticLogger(slog.New(slog.NewTextHandler(&buf, nil)))
 	t.Cleanup(func() { SetDiagnosticLogger(nil) })
 
-	_, _ = parseDOTSource("digraph { A -> B }")
+	_, _ = pipeline.ParseDOTSource("digraph { A -> B }")
 
 	got := buf.String()
 	if !strings.Contains(got, "DOT format is deprecated") {
