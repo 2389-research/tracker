@@ -203,8 +203,9 @@ func fatalSubgraphInputErrors(errs []InputError) []InputError {
 // joined <artifactDir>/<runID>) seeds InternalKeyArtifactDir, instead of minting
 // a fresh id / leaving the dir unset. Used by the subgraph handler so a child's
 // capture, tool TRACKER_RUN_DIR, and events correlate with the parent run.
-// Passed directly, not via WithArtifactDir (which would re-append a fresh child
-// runID). Either argument may be empty. See inheritedRunIdentityOpts.
+// Passed directly, never combined with WithArtifactDir: a child engine keeps
+// its artifactDir empty so no checkpoint or run-dir path is derived under the
+// inherited id (#718). Either argument may be empty. See inheritedRunIdentityOpts.
 func WithInheritedRunIdentity(runID, artifactRunDir string) EngineOption {
 	return func(e *Engine) {
 		e.inheritedRunID = runID
