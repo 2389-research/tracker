@@ -288,14 +288,7 @@ func parseJailExecArgs(args []string) (anchor string, globs []string, cmdArgs []
 // the exact glob semantics; this directory-level enforcement covers the
 // Bash subprocess + descendants.
 func landlockDirForGlob(anchor, g string) string {
-	idx := strings.IndexAny(g, "*?[{")
-	var prefix string
-	if idx < 0 {
-		prefix = g
-	} else {
-		prefix = g[:idx]
-	}
-	dir := filepath.Dir(prefix)
+	dir := GlobStaticPrefixDir(g)
 	if dir == "." {
 		return anchor
 	}

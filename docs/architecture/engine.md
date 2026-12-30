@@ -1110,7 +1110,8 @@ classes:
 
 - **G1 authoring** — invalid `working_dir`, malformed globs (absolute / `~` /
   parent-escape / **any brace usage** / unsupported doublestar / malformed
-  character classes).
+  character classes), and any glob whose final segment is not a bare `**`
+  while bash is available (#280, below).
 - **G2 backend** — backend ∈ {claude-code, acp, unknown}, plus the
   dispatcher-layer `backend: claude-code` / `acp` type check in
   `CodergenHandler.Execute` (out-of-process; tracker cannot apply Landlock to
@@ -1124,6 +1125,37 @@ host-capability check re-hits the same probe; a `fallback_target` /
 `when ctx.outcome = fail` edge can escalate it once. The handler's
 `Outcome.FailureReason` rides on the node's `stage_failed` events as `Err` so
 the TUI line and `tracker diagnose` show the cause.
+
+**Glob + bash refusal (#280).** In-process tools enforce the exact glob via
+`openat2`, while the Bash subprocess is bounded by Landlock only to the
+directory ancestor of the glob's static prefix (`landlockDirForGlob`). The two
+tiers agree only when the glob's final segment is exactly `**` (after splitting
+on `/`): `**` (bound = anchor) and `prefix/**` / `dir/**` (bound = that
+directory). `execpkg.IsFileScopedGlob` classifies every glob whose Landlock
+bound would be broader than its matched set:
+
+- plain file paths (`workspace/out.md` → bound `workspace/`; `out.md` → anchor),
+- leaf-segment wildcards (`workspace/*.md`, `*.md`) — same bound,
+- non-leaf metachars without `**` (`w*/out.md` — static prefix is shorter
+  still, bound = anchor),
+- trailing-slash directory globs (`dir/`, `sub/dir/` — `path.Clean` collapses
+  `dir/` to `dir` before Landlock sees it, bound = `dir`'s parent / anchor),
+- `**` with a suffix (`**/x.md` → bound = anchor; `a/**/b.md` → bound = `a/`).
+
+Worked example: `writable_paths: workspace/out.md` bounds bash to `workspace/`,
+so bash can write any file under `workspace/` — broader than the declared
+policy. When ANY glob on the node is classified so AND bash is available to
+the agent (the #258 `agent.SessionConfig.IsToolAccessRestricted` predicate:
+`tool_access` unset; `allowed_tools`/`disallowed_tools` are claude-code-only
+and do not remove bash on native), the G1 authoring gate refuses session start
+in **both** `writable_paths_mode` values, with a message naming the glob, its
+directory-ancestor bound (or unbounded when Landlock is unavailable under
+`writable_paths_mode: prefer`), and the fix: narrow `tool_access` (`read_only` /
+`none`) to remove bash, or declare a directory-scoped glob ending in `**`
+(`workspace/**`). Accepted with bash: `**`, `workspace/**`, `.ai/sprints/**`,
+`dir/**` only; a glob of any other shape with bash removed from `tool_access`
+is accepted. A mixed list (directory glob + refused-shape glob) still refuses
+because the second glob widens bash.
 
 **`writable_paths_mode: require|prefer` (#648; default `require`,
 unchanged).** A typed agent-node field since dippin-lang v0.75.0
