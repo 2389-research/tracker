@@ -42,7 +42,8 @@
 #      no manifest names) so a test-less milestone is exit 3
 #      NOT-YET-VERIFIABLE, never green on the prior suite; a changed
 #      package's own test is the green control; only an unknown range
-#      (non-git tree) falls back to ./...
+#      (non-git tree) falls back to ./...; a FAILED `go list` on the changed
+#      dirs falls back to ./... with a note (#759), never skips
 #   R1-R5 real go: uncommitted+untracked scope, reverse deps, non-package
 #      filter, -skip anchoring semantics, deletions
 set -uo pipefail
@@ -627,6 +628,19 @@ check "V16 non-package change: exit 3"   "3" "$VRC"
 check "V16 non-package change: no go test" "no" "$(chas 'go test')"
 check "V16 non-package change: skip note" "yes" "$(vhas 'changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — skipping go test for this stack')"
 rm -rf "$VG/testdata"
+# A FAILED `go list` on the changed dirs is not "no buildable package": it
+# falls back to ./... with a note (only a SUCCESSFUL empty result skips,
+# #759). set_rc go list fails the package-scope query only.
+printf 'package a\n\nfunc B() int { return 2 }\n' > "$VG/pkg/a/b.go"
+set_rc go list 1
+vvg
+check "V16 failed go list: fallback exit 0"   "0" "$VRC"
+check "V16 failed go list: fallback note"    "yes" "$(vhas '--- go list <changed dirs> failed — cannot scope changed packages; testing ./... ---')"
+check "V16 failed go list: no skip note"     "no"  "$(vhas 'skipping go test')"
+check "V16 failed go list: tests ./..."      "yes" "$(argv_has "go${TAB}test${TAB}-v${TAB}./...")"
+check "V16 failed go list: suite counted"    "yes" "$(vmhas TestShim)"
+reset_rc
+rm -f "$VG/pkg/a/b.go"
 # Green control: the same milestone authors a test in a changed package →
 # that package's test is the oracle, and it lands in the manifest.
 printf 'package a\n\nimport "testing"\n\nfunc TestAuthored(t *testing.T) {}\n' > "$VG/pkg/a/a_test.go"

@@ -52,9 +52,10 @@ stage_script() {
 #
 # The go shim models `go list` just enough for verify.sh's scoping (#640
 # D2/D3/D7/D9) to run offline: the `-e` package filter echoes its ./dir
-# arguments back as import paths, the reverse-deps query prints
-# $STATE/out-go-list-deps (default: none), and the has-tests query prints
-# $STATE/out-go-list-tests (default `1` = tests exist). The golangci-lint
+# arguments back as import paths (and exits with $STATE/rc-go-list when
+# present, so a test can make the scope query FAIL), the reverse-deps query
+# prints $STATE/out-go-list-deps (default: none), and the has-tests query
+# prints $STATE/out-go-list-tests (default `1` = tests exist). The golangci-lint
 # shim additionally copies the file after a `--config` flag to
 # $STATE/lint-config so a suite can inspect the generated v2 hatch config.
 install_tool_shims() {
@@ -75,7 +76,9 @@ if [ "$tool" = go ] && [ "\${1:-}" = list ]; then
   case "\$*" in
     *TestGoFiles*) if [ -f "$STATE/out-go-list-tests" ]; then cat "$STATE/out-go-list-tests"; else echo 1; fi ;;
     *.Deps*)       [ -f "$STATE/out-go-list-deps" ] && cat "$STATE/out-go-list-deps" ;;
-    *)             for a; do case "\$a" in .|./*) echo "\$a" ;; esac; done ;;
+    *)             rc="\$(cat "$STATE/rc-go-list" 2>/dev/null || true)"
+                   if [ -n "\$rc" ] && [ "\$rc" != 0 ]; then exit "\$rc"; fi
+                   for a; do case "\$a" in .|./*) echo "\$a" ;; esac; done ;;
   esac
   exit 0
 fi
