@@ -953,7 +953,12 @@ progress loop such as `MarkMilestoneDone -> PickNextMilestone`) clears it, so
 milestone and review-fix loops that make progress never trip the fail-fast.
 The per-target tracker (`cp.RestartSignatures`) is persisted in the checkpoint
 and reset by `resetEnclosedRestartBudgets` together with the nested restart
-budgets (#643).
+budgets (#643). The limit is a fixed engine constant (`deterministicRestartLimit
+= 2`), not an author knob: a workflow whose restart loop legitimately repeats
+an identical failure (a poll loop) still has `max_restarts`; and two shapes
+keep the full legacy budget — a failure with no detail (`auto_status` prose),
+and a two-node loop whose nodes alternate failures (the signature names the
+failing node, so the count resets on every hop).
 
 **Per-target budget** (#603): each loop target has its own restart budget
 keyed in `cp.RestartCounts[target]`, so a fix loop on milestone 1 no longer

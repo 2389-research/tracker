@@ -112,6 +112,11 @@ type buildProductSim struct {
 	// answer; "" makes reaching any gate a hard test failure.
 	commitFailsOn map[int]bool
 	gateLabel     string
+	// varyRed makes each TestMilestone failure carry a different
+	// tool_stdout detail, so the #753 deterministic fail-fast never fires and
+	// the shipped max_restarts ceiling is what bounds the loop.
+	varyRed    bool
+	redAttempt int
 }
 
 func runBuildProductSim(t *testing.T, g *Graph, milestones, fixesPerMilestone int) (*buildProductSim, *EngineResult, error, map[string]int) {
@@ -144,7 +149,12 @@ func runBuildProductSimWith(t *testing.T, g *Graph, sim *buildProductSim, milest
 		case "TestMilestone":
 			if sim.fixesLeft > 0 {
 				sim.fixesLeft--
-				return Outcome{Status: OutcomeFail, ContextUpdates: map[string]string{"outcome": "fail", "tool_stdout": "red"}}, nil
+				detail := "red"
+				if sim.varyRed {
+					sim.redAttempt++
+					detail = fmt.Sprintf("red attempt %d", sim.redAttempt)
+				}
+				return Outcome{Status: OutcomeFail, ContextUpdates: map[string]string{"outcome": "fail", "tool_stdout": detail}}, nil
 			}
 			return ok(map[string]string{"tool_stdout": "green"}), nil
 		case "CommitIfDirty":
@@ -246,10 +256,30 @@ func TestBuildProductFixLoopStillBoundedPerMilestone(t *testing.T) {
 	g := loadBuildProduct(t)
 	sim, _, err, counts := runBuildProductSim(t, g, 5, 1_000_000)
 	if err == nil {
-		t.Fatal("expected the non-converging fix loop to trip max restarts")
+		t.Fatal("expected the non-converging fix loop to abort via the deterministic fail-fast")
 	}
 	if !strings.Contains(err.Error(), "deterministic failure: TestMilestone: red repeated 2 times") {
 		t.Fatalf("err = %v, want deterministic fail-fast on the identical red signature", err)
+	}
+	if sim.picked != 1 {
+		t.Errorf("tripped after %d picks, want 1 (inside the first milestone)", sim.picked)
+	}
+	if got := counts["restart_budget_reset:TestMilestone"]; got != 0 {
+		t.Errorf("no reset should fire while the fix loop never exits; got %d", got)
+	}
+}
+
+// TestBuildProductFixLoopVaryingSignatureTripsMaxRestarts: when each failure
+// carries a different signature the #753 fail-fast does not fire, and the
+// shipped max_restarts ceiling still bounds the loop on the real graph.
+func TestBuildProductFixLoopVaryingSignatureTripsMaxRestarts(t *testing.T) {
+	g := loadBuildProduct(t)
+	sim, _, err, counts := runBuildProductSimWith(t, g, &buildProductSim{varyRed: true}, 5, 1_000_000)
+	if err == nil {
+		t.Fatal("expected the non-converging varying-signature loop to trip max restarts")
+	}
+	if !strings.Contains(err.Error(), "max restarts (200) exceeded") {
+		t.Fatalf("err = %v, want the max_restarts ceiling", err)
 	}
 	if sim.picked != 1 {
 		t.Errorf("tripped after %d picks, want 1 (inside the first milestone)", sim.picked)
