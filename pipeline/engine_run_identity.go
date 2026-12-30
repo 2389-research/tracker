@@ -11,8 +11,8 @@ import (
 
 // seedRunIdentity writes InternalKeyRunID and InternalKeyArtifactDir into pctx
 // and then ensures the effective run dir exists on disk. Extracted from
-// initRunState (complexity gate). runID is the fresh id or the checkpoint's on
-// resume.
+// initRunState (complexity gate). runID is the fresh id, the checkpoint's on
+// resume, or the inherited parent run id for a subgraph child engine (#718).
 func (e *Engine) seedRunIdentity(pctx *PipelineContext, runID string) error {
 	pctx.SetInternal(InternalKeyRunID, runID) // see InternalKeyRunID
 	if e.artifactDir != "" {
