@@ -91,7 +91,7 @@ func buildSessionStats(r agent.SessionResult) *pipeline.SessionStats {
 		toolCalls[k] = v
 	}
 	estimated, source := extractEstimateMarker(r.Usage.Raw)
-	return &pipeline.SessionStats{
+	stats := &pipeline.SessionStats{
 		Turns:            r.Turns,
 		ToolCalls:        toolCalls,
 		TotalToolCalls:   r.TotalToolCalls(),
@@ -113,8 +113,16 @@ func buildSessionStats(r agent.SessionResult) *pipeline.SessionStats {
 		Estimated:        estimated,
 		EstimateSource:   source,
 		BreachVerify:     int(r.BreachVerify),
-		Disposition:      r.Disposition.String(),
 	}
+	// Disposition's zero value is DispositionCompleted ("completed"), so only
+	// a session that actually ran tracker's native turn loop derived a stop
+	// reason. Session.Run stamps SessionID before any stop path; claude-code
+	// and ACP sessions, and pre-session failures, leave SessionID empty and
+	// must report an empty Disposition rather than claiming "completed".
+	if r.SessionID != "" {
+		stats.Disposition = r.Disposition.String()
+	}
+	return stats
 }
 
 // providerUsageSplit converts a session's per-provider usage split (#702)

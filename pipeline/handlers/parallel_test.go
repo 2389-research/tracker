@@ -807,18 +807,19 @@ func TestParallelHandlerBranchTimeoutNoEffect(t *testing.T) {
 func TestMergeSessionStats_PropagatesEstimatedFlag(t *testing.T) {
 	t.Run("estimated branch taints aggregated stats", func(t *testing.T) {
 		dst := &pipeline.SessionStats{ToolCalls: map[string]int{}}
+		var disp dispositionAggregate
 		mergeSessionStats(dst, &pipeline.SessionStats{
 			TotalTokens: 100,
 			Provider:    "anthropic",
 			ToolCalls:   map[string]int{},
-		})
+		}, &disp)
 		mergeSessionStats(dst, &pipeline.SessionStats{
 			TotalTokens:    200,
 			Provider:       "acp",
 			Estimated:      true,
 			EstimateSource: "acp-chars-heuristic",
 			ToolCalls:      map[string]int{},
-		})
+		}, &disp)
 		if !dst.Estimated {
 			t.Error("Estimated = false; want true (one estimated branch taints aggregate)")
 		}
@@ -829,8 +830,9 @@ func TestMergeSessionStats_PropagatesEstimatedFlag(t *testing.T) {
 
 	t.Run("all metered stays unmarked", func(t *testing.T) {
 		dst := &pipeline.SessionStats{ToolCalls: map[string]int{}}
-		mergeSessionStats(dst, &pipeline.SessionStats{TotalTokens: 100, ToolCalls: map[string]int{}})
-		mergeSessionStats(dst, &pipeline.SessionStats{TotalTokens: 200, ToolCalls: map[string]int{}})
+		var disp dispositionAggregate
+		mergeSessionStats(dst, &pipeline.SessionStats{TotalTokens: 100, ToolCalls: map[string]int{}}, &disp)
+		mergeSessionStats(dst, &pipeline.SessionStats{TotalTokens: 200, ToolCalls: map[string]int{}}, &disp)
 		if dst.Estimated {
 			t.Error("Estimated = true on all-metered merge; want false")
 		}
@@ -838,12 +840,13 @@ func TestMergeSessionStats_PropagatesEstimatedFlag(t *testing.T) {
 
 	t.Run("later metered branch does not clear EstimateSource", func(t *testing.T) {
 		dst := &pipeline.SessionStats{ToolCalls: map[string]int{}}
+		var disp dispositionAggregate
 		mergeSessionStats(dst, &pipeline.SessionStats{
 			Estimated:      true,
 			EstimateSource: "acp-chars-heuristic",
 			ToolCalls:      map[string]int{},
-		})
-		mergeSessionStats(dst, &pipeline.SessionStats{TotalTokens: 50, ToolCalls: map[string]int{}})
+		}, &disp)
+		mergeSessionStats(dst, &pipeline.SessionStats{TotalTokens: 50, ToolCalls: map[string]int{}}, &disp)
 		if !dst.Estimated {
 			t.Error("Estimated cleared by later metered merge; want sticky")
 		}

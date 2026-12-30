@@ -104,7 +104,9 @@ The loop lives in [`session.go`](../../agent/session.go) (`Run`, `runTurnLoop`, 
 (`agent.Disposition.String()`), and the `--json` stream / `activity.jsonl`
 write it as `disposition` on the `session_end` line, so event consumers and
 trace readers both see why a session stopped (#754). `pipeline.SessionStats`
-also carries it as `Disposition` for trace consumers.
+also carries it as `Disposition` for trace consumers. Both are derived by the
+NATIVE session (`agent.Session`) only: claude-code and ACP sessions emit no
+`session_end` and report an empty `Disposition`.
 
 ## Tool registry
 

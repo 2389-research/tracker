@@ -1275,9 +1275,11 @@ node before control returns to the engine.
   attribution (`Provider`, or a `ProviderUsage` split when the branches
   differ) keep the rollup's sessions and per-provider rows right (#711).
   `SessionStats.Disposition` carries the session's stop-reason token (#754),
-  built in `buildSessionStats` from `SessionResult.Disposition`; a parallel
-  node's summed stats keep it only when every branch reports the same
-  non-empty token, and leave it empty on disagreement or a missing token.
+  built in `buildSessionStats` from `SessionResult.Disposition` by the NATIVE
+  session only: claude-code and ACP sessions emit no `session_end` and report
+  an empty `Disposition`. A parallel node's summed stats keep it only when
+  every branch reports the same non-empty token, and leave it empty on
+  disagreement or a missing token.
 
 ## Steering channel
 
