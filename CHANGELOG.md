@@ -64,17 +64,20 @@ interleaved with harness internals.
 
 ### Changed
 
-- **File-scoped `writable_paths` glob + bash now refuses to start (#280).**
-  A glob whose static prefix names a file — a plain path (`workspace/out.md`)
-  or a leaf-segment wildcard (`workspace/*.md`) — was enforced exactly for
-  in-process tools but only bounded bash at its directory ancestor, so a Bash
-  command could write any file under `workspace/`. When a node declares any
-  file-scoped glob while bash is available (`tool_access` unset), session
-  start now refuses with a non-retryable, routable `OutcomeFail` naming the
-  glob and the fix: narrow `tool_access` (`read_only` / `none`) to remove
-  bash, or use a directory-scoped glob (`workspace/**`). Applies in both
-  `writable_paths_mode` values; directory-scoped globs with bash are
-  unchanged. Documented in `CLAUDE.md` and `docs/architecture/engine.md`.
+- **`writable_paths` glob + bash now refuses to start unless the glob ends in `/**` (#280).**
+  Landlock bounds the Bash subprocess to the directory ancestor of a glob's
+  static prefix, so the Bash tier is exact only when the glob's final segment
+  is `**` (`**`, `workspace/**`, `dir/**`). Any other shape — a plain file
+  path (`workspace/out.md`), a leaf wildcard (`workspace/*.md`), a non-leaf
+  metachar without `**` (`w*/out.md`), a trailing-slash directory glob
+  (`dir/`), or `**` with a suffix (`**/x.md`, `a/**/b.md`) — grants bash a
+  directory bound broader than the glob matches. When a node declares any such
+  glob while bash is available (`tool_access` unset), session start now
+  refuses with a non-retryable, routable `OutcomeFail` naming the glob, its
+  Landlock bound, and the fix: narrow `tool_access` (`read_only` / `none`) to
+  remove bash, or use a `/**` glob (`workspace/**`). Applies in both
+  `writable_paths_mode` values; `**`-ending globs with bash are unchanged.
+  Documented in `CLAUDE.md` and `docs/architecture/engine.md`.
 
 - **Root-package assembly helpers moved into their owning packages (#450).**
   The unexported helpers that existed only to decompose the root façade now

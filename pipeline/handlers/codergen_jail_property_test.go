@@ -260,8 +260,8 @@ func TestConfigureJail_G2_RefusesNonNativeBackend_Rapid(t *testing.T) {
 			WritablePaths:    []string{drawValidGlob(t, "g")},
 			WritablePathsSet: true,
 			Backend:          backend,
-			// Isolate G2: a drawn file-scoped glob with bash would trip the
-			// G1 #280 refusal before G2 names the backend.
+			// Isolate G2: a drawn glob that is not directory-scoped (**-ending)
+			// with bash would trip the G1 #280 refusal before G2 names the backend.
 			ToolAccess: "none",
 		}
 		enabled, err := configureJail(&cfg, env, cwd)

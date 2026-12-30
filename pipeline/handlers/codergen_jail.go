@@ -124,9 +124,10 @@ func setupJail(cfg *agent.SessionConfig, env *execpkg.LocalEnvironment, processC
 		return jailSetup{}, fmt.Errorf("writable_paths validation failed: %w", err)
 	}
 
-	// G1 (authoring, both modes): a file-scoped glob + bash would silently
-	// grant the Bash subprocess write access to the glob's whole directory
-	// ancestor (#280). Refuse rather than widen the declared policy.
+	// G1 (authoring, both modes): any glob whose Landlock directory bound is
+	// broader than the glob itself + bash would silently grant the Bash
+	// subprocess write access beyond the declared policy (#280). Refuse
+	// rather than widen it.
 	if err := refuseFileScopedGlobWithBash(cfg); err != nil {
 		return jailSetup{}, fmt.Errorf("writable_paths validation failed: %w", err)
 	}
@@ -175,12 +176,12 @@ func bashAvailable(cfg *agent.SessionConfig) bool {
 }
 
 // refuseFileScopedGlobWithBash is the #280 G1 authoring refusal: if any
-// writable_paths glob is file-scoped and bash is available to the agent, the
-// session must not start. Landlock bounds the Bash subprocess only to the
-// directory ancestor of the glob's static prefix, so a file-scoped glob
-// would let bash write every file in that directory — broader than the
-// declared glob policy. Refuses in both writable_paths_mode values (authoring
-// errors never degrade).
+// writable_paths glob's Landlock directory bound is broader than the glob
+// itself and bash is available to the agent, the session must not start.
+// Landlock bounds the Bash subprocess only to the directory ancestor of the
+// glob's static prefix, and the two tiers agree only when the glob's final
+// segment is exactly "**" (execpkg.IsFileScopedGlob). Refuses in both
+// writable_paths_mode values (authoring errors never degrade).
 func refuseFileScopedGlobWithBash(cfg *agent.SessionConfig) error {
 	if !bashAvailable(cfg) {
 		return nil
@@ -189,6 +190,9 @@ func refuseFileScopedGlobWithBash(cfg *agent.SessionConfig) error {
 		if !execpkg.IsFileScopedGlob(g) {
 			continue
 		}
+		// Landlock sees path.Clean(g) (setupJail normalizes the stored globs
+		// below), so describe the bound from the cleaned form: "dir/" →
+		// "dir" → "." (anchor), "**/x.md" → "." (anchor).
 		ancestor := execpkg.GlobStaticPrefixDir(g)
 		ancestorLabel := ancestor + "/"
 		dirGlobExample := ancestor + "/**"
@@ -197,8 +201,8 @@ func refuseFileScopedGlobWithBash(cfg *agent.SessionConfig) error {
 			dirGlobExample = "**"
 		}
 		return fmt.Errorf(
-			"writable_paths glob %q is file-scoped, but bash is available on this node: the Bash subprocess is bounded by Landlock only to the directory ancestor of the glob's static prefix (%s), not to the glob itself — e.g. workspace/out.md grants bash write access to all of workspace/. Fix: remove bash by narrowing tool_access (e.g. tool_access: read_only or tool_access: none), or use a directory-scoped glob (e.g. %q) (#280)",
-			g, ancestorLabel, dirGlobExample)
+			"writable_paths glob %q is not directory-scoped (its final segment is not **), but bash is available on this node: the Bash subprocess is bounded by Landlock to the directory ancestor of the glob's static prefix (%s), which is broader than the glob itself (or unbounded when Landlock is unavailable under writable_paths_mode: prefer) — e.g. %q grants bash write access to everything under %s. Fix: remove bash by narrowing tool_access (e.g. tool_access: read_only or tool_access: none), or use a directory-scoped glob ending in ** (e.g. %q) (#280)",
+			g, ancestorLabel, g, ancestorLabel, dirGlobExample)
 	}
 	return nil
 }

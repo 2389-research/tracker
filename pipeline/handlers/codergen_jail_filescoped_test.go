@@ -1,4 +1,4 @@
-// ABOUTME: Tests for the #280 file-scoped glob + bash refuse-to-start gate.
+// ABOUTME: Tests for the #280 glob + bash refuse-to-start gate.
 // ABOUTME: Cross-platform: the refusal fires in G1 authoring before any Landlock probe.
 package handlers
 
@@ -14,9 +14,11 @@ import (
 )
 
 // TestConfigureJail_RefusesFileScopedGlobWithBash pins the #280 refusal: any
-// file-scoped writable_paths glob (plain file path, leaf wildcard, or a mixed
-// list containing one) with bash available is refused at G1 on every host and
-// in both writable_paths_mode values.
+// writable_paths glob whose Landlock directory bound is broader than the glob
+// itself (plain file path, leaf wildcard, non-leaf metachar without **,
+// trailing slash, ** with a suffix, or a mixed list containing one) with bash
+// available is refused at G1 on every host and in both writable_paths_mode
+// values.
 func TestConfigureJail_RefusesFileScopedGlobWithBash(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -27,6 +29,12 @@ func TestConfigureJail_RefusesFileScopedGlobWithBash(t *testing.T) {
 		{"plain file path", []string{"workspace/out.md"}, "workspace/out.md", "workspace/"},
 		{"leaf wildcard", []string{"workspace/*.md"}, "workspace/*.md", "workspace/"},
 		{"root leaf wildcard", []string{"*.md"}, "*.md", "session anchor"},
+		{"root plain file", []string{"out.md"}, "out.md", "session anchor"},
+		{"trailing slash directory", []string{"dir/"}, "dir/", "session anchor"},
+		{"nested trailing slash directory", []string{"sub/dir/"}, "sub/dir/", "sub/"},
+		{"leading doublestar with suffix", []string{"**/x.md"}, "**/x.md", "session anchor"},
+		{"middle doublestar with suffix", []string{"a/**/b.md"}, "a/**/b.md", "a/"},
+		{"non-leaf metachar without doublestar", []string{"w*/out.md"}, "w*/out.md", "session anchor"},
 		{"mixed list, file glob last", []string{"workspace/**", "workspace/out.md"}, "workspace/out.md", "workspace/"},
 		{"mixed list, file glob first", []string{"workspace/*.md", ".ai/sprints/**"}, "workspace/*.md", "workspace/"},
 	}
@@ -48,10 +56,10 @@ func TestConfigureJail_RefusesFileScopedGlobWithBash(t *testing.T) {
 				}
 				setup, err := setupJail(&cfg, env, cwd)
 				if err == nil {
-					t.Fatalf("setupJail accepted file-scoped globs %v with bash available; want refusal", tc.globs)
+					t.Fatalf("setupJail accepted refused-shape globs %v with bash available; want refusal", tc.globs)
 				}
 				if errors.Is(err, execpkg.ErrLandlockUnavailable) {
-					t.Fatalf("refusal is the host probe (%v); the file-scoped check must fire in G1 before G3", err)
+					t.Fatalf("refusal is the host probe (%v); the #280 check must fire in G1 before G3", err)
 				}
 				if setup.Enabled || setup.Degraded != nil {
 					t.Fatalf("setup = %+v on a refusal, want zero setup", setup)
@@ -60,10 +68,14 @@ func TestConfigureJail_RefusesFileScopedGlobWithBash(t *testing.T) {
 					t.Fatal("env hooks wired despite the refusal")
 				}
 				msg := err.Error()
-				for _, want := range []string{tc.offending, "file-scoped", "directory ancestor", "tool_access", "directory-scoped", tc.ancestor} {
+				for _, want := range []string{tc.offending, "not directory-scoped", "directory ancestor", "tool_access", "directory-scoped", tc.ancestor} {
 					if !strings.Contains(msg, want) {
 						t.Errorf("refusal message missing %q: %s", want, msg)
 					}
+				}
+				// The illustration must use the actual glob, not a fixed example.
+				if tc.offending != "workspace/out.md" && strings.Contains(msg, "workspace/out.md") {
+					t.Errorf("refusal message hardcodes workspace/out.md for glob %q: %s", tc.offending, msg)
 				}
 			})
 		}
@@ -71,8 +83,8 @@ func TestConfigureJail_RefusesFileScopedGlobWithBash(t *testing.T) {
 }
 
 // TestConfigureJail_AcceptsDirectoryScopedOrNoBash pins the accepted side:
-// directory-scoped globs with bash are unchanged, and a file-scoped glob is
-// accepted once bash is removed via tool_access.
+// globs ending in a bare ** with bash are unchanged, and any refused-shape
+// glob is accepted once bash is removed via tool_access.
 func TestConfigureJail_AcceptsDirectoryScopedOrNoBash(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -81,9 +93,12 @@ func TestConfigureJail_AcceptsDirectoryScopedOrNoBash(t *testing.T) {
 	}{
 		{"directory glob + bash", []string{"workspace/**"}, ""},
 		{"nested directory glob + bash", []string{".ai/sprints/**"}, ""},
-		{"trailing slash directory + bash", []string{"dir/"}, ""},
+		{"top-level directory doublestar + bash", []string{"dir/**"}, ""},
+		{"bare doublestar + bash", []string{"**"}, ""},
 		{"file glob + tool_access read_only", []string{"workspace/out.md"}, "read_only"},
 		{"leaf wildcard + tool_access none", []string{"workspace/*.md"}, "none"},
+		{"trailing slash + tool_access read_only", []string{"dir/"}, "read_only"},
+		{"suffix doublestar + tool_access none", []string{"**/x.md"}, "none"},
 		{"file glob + typo tool_access (fail-closed restricted)", []string{"workspace/out.md"}, "noen"},
 	}
 	for _, tc := range cases {
@@ -123,7 +138,7 @@ func TestExecute_FileScopedGlobBashRefusalIsRoutableFail(t *testing.T) {
 	if outcome.Status != pipeline.OutcomeFail {
 		t.Fatalf("Status = %q, want %q", outcome.Status, pipeline.OutcomeFail)
 	}
-	for _, want := range []string{"FileWriter", "workspace/out.md", "file-scoped", "tool_access"} {
+	for _, want := range []string{"FileWriter", "workspace/out.md", "not directory-scoped", "tool_access"} {
 		if !strings.Contains(outcome.FailureReason, want) {
 			t.Errorf("FailureReason missing %q: %s", want, outcome.FailureReason)
 		}

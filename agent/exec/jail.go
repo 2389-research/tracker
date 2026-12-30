@@ -218,44 +218,49 @@ func validateGlobEntry(g string) error {
 	return nil
 }
 
-// IsFileScopedGlob reports whether a validated writable_paths glob is
-// file-scoped: its static prefix names a file rather than a directory, so the
-// two jail tiers disagree. In-process tools enforce the exact glob via
-// openat2, while the Bash subprocess is bounded by Landlock only to the
-// directory ancestor of the glob's static prefix (e.g. workspace/out.md →
-// workspace/, granting bash write access to every file under workspace/). The
-// G1 authoring gate refuses such a glob whenever bash is available (#280).
+// IsFileScopedGlob reports whether a validated writable_paths glob cannot be
+// combined with bash (#280): its Landlock bound would be broader than the
+// glob's matched set. In-process tools enforce the exact glob via openat2,
+// while the Bash subprocess is bounded by Landlock only to the directory
+// ancestor of the glob's static prefix (GlobStaticPrefixDir), and Landlock is
+// path-prefix on directories, not glob-aware. A trailing "**" names exactly
+// the subtree Landlock grants, so the two tiers agree ONLY when the glob's
+// final segment is exactly "**":
+//   - "**" (bound = the session anchor, matches everything under it);
+//   - "prefix/**" / "dir/**" (bound = that directory, matches it and every
+//     descendant).
 //
-// A glob is file-scoped unless it explicitly names a directory:
-//   - a trailing "/" (e.g. "dir/") is directory-scoped;
-//   - any "**" segment is directory-scoped ("**", "prefix/**", "**/suffix",
-//     "prefix/**/suffix");
-//   - everything else is file-scoped: plain file paths ("workspace/out.md",
-//     "out.md") and leaf-segment wildcards ("workspace/*.md", "*.md").
-//     Metachars in a non-leaf segment without "**" (e.g. "w*/out.md") are
-//     classified file-scoped too, fail-closed.
+// Every other shape has a bound broader than what the glob matches, so the G1
+// authoring gate refuses it whenever bash is available:
+//   - plain file paths ("workspace/out.md", "out.md") — bound is the parent
+//     directory, so bash may write every sibling;
+//   - leaf-segment wildcards ("workspace/*.md", "*.md") — same;
+//   - non-leaf metachars without "**" ("w*/out.md") — the static prefix is
+//     shorter still, so the bound grows to the anchor;
+//   - trailing-slash directory globs ("dir/", "sub/dir/") — path.Clean
+//     collapses "dir/" to "dir" before Landlock sees it, so the bound is
+//     "dir"'s parent (the anchor for a top-level dir), a whole subtree;
+//   - "**" with a suffix ("**/x.md", "a/**/b.md") — the first metachar is
+//     the leading "**", so the bound is the anchor or the prefix's parent
+//     rather than the matched set.
 //
 // The glob must already pass validateGlobEntry; callers invoke this inside
 // the G1 authoring gate after ValidateWritablePaths.
 func IsFileScopedGlob(g string) bool {
-	if strings.HasSuffix(g, "/") {
-		return false
-	}
-	for _, seg := range strings.Split(g, "/") {
-		if strings.Contains(seg, "**") {
-			return false
-		}
-	}
-	return true
+	segs := strings.Split(g, "/")
+	return segs[len(segs)-1] != "**"
 }
 
 // GlobStaticPrefixDir returns the directory ancestor of the glob's static
 // prefix relative to the session anchor ("." means the anchor itself). The
 // static prefix is everything before the first glob metachar; its parent
-// directory is what Landlock can grant for a Bash subprocess. Shared by the
-// Linux Landlock rule builder (landlockDirForGlob) and the #280 refusal
-// message so both describe the same bound.
+// directory is what Landlock can grant for a Bash subprocess. The glob is
+// path.Clean'd first because setupJail normalizes stored globs before
+// landlockDirForGlob sees them (so "dir/" is "dir" and bounds to ".").
+// Shared by the Linux Landlock rule builder (landlockDirForGlob) and the #280
+// refusal message so both describe the same bound.
 func GlobStaticPrefixDir(g string) string {
+	g = path.Clean(g)
 	prefix := g
 	if idx := strings.IndexAny(g, "*?[{"); idx >= 0 {
 		prefix = g[:idx]

@@ -1,4 +1,4 @@
-// ABOUTME: Tests for the file-scoped writable_paths glob classifier (#280).
+// ABOUTME: Tests for the #280 bash-widening writable_paths glob classifier.
 // ABOUTME: Pins which globs make the Bash tier broader than the in-process tier.
 package exec
 
@@ -13,7 +13,8 @@ func TestIsFileScopedGlob(t *testing.T) {
 		glob string
 		want bool
 	}{
-		// File-scoped: a plain file path, or metachars only in the leaf.
+		// Refused with bash (true): the Landlock bound is broader than the glob.
+		// Plain file path, or leaf-only metachars.
 		{"workspace/out.md", true},
 		{"out.md", true},
 		{"workspace/*.md", true},
@@ -22,18 +23,26 @@ func TestIsFileScopedGlob(t *testing.T) {
 		{"workspace/file?.md", true},
 		{"workspace/file[ab].md", true},
 		{"./workspace/out.md", true},
-		// A metachar in a non-leaf segment without ** is still fail-closed
-		// file-scoped: its static prefix names no directory.
+		// A metachar in a non-leaf segment without ** is refused too: its
+		// static prefix names no directory (bound collapses to the anchor).
 		{"w*/out.md", true},
+		// Trailing slash: path.Clean collapses "dir/" to "dir", so the
+		// Landlock bound is dir's parent (the anchor for a top-level dir).
+		{"dir/", true},
+		{"sub/dir/", true},
+		// ** with a suffix: the first metachar is the leading **, so the bound
+		// is the anchor (or the prefix's parent), not the matched set.
+		{"**/x.md", true},
+		{"a/**/b.md", true},
+		{"prefix/**/suffix.md", true},
 
-		// Directory-scoped: doubled star or explicit trailing slash.
+		// Accepted with bash (false): the glob's final segment is exactly **,
+		// so the Landlock directory bound equals the matched subtree.
+		{"**", false},
 		{"workspace/**", false},
 		{".ai/sprints/**", false},
-		{"**", false},
-		{"**/suffix.md", false},
-		{"prefix/**/suffix.md", false},
-		{"dir/", false},
-		{"workspace/sub/", false},
+		{"dir/**", false},
+		{"./workspace/**", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.glob, func(t *testing.T) {
@@ -45,8 +54,9 @@ func TestIsFileScopedGlob(t *testing.T) {
 }
 
 // TestIsFileScopedGlob_Property_Rapid freezes the classifier rule over
-// generated literal paths: a plain path or leaf wildcard is file-scoped; the
-// same path with /** or a trailing slash is directory-scoped.
+// generated literal paths: only `<prefix>/**` (and bare `**`) is accepted
+// with bash; plain paths, leaf wildcards, trailing slashes, and `**` with a
+// suffix are all refused.
 func TestIsFileScopedGlob_Property_Rapid(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		p := genLiteralPath(t, "p")
@@ -56,19 +66,26 @@ func TestIsFileScopedGlob_Property_Rapid(t *testing.T) {
 		if IsFileScopedGlob(p + "/**") {
 			t.Fatalf("IsFileScopedGlob(%q) = true, want false (directory glob)", p+"/**")
 		}
-		if IsFileScopedGlob(p + "/") {
-			t.Fatalf("IsFileScopedGlob(%q) = true, want false (trailing slash)", p+"/")
+		if !IsFileScopedGlob(p + "/") {
+			t.Fatalf("IsFileScopedGlob(%q) = false, want true (trailing slash)", p+"/")
 		}
 		leaf := p + "/*.md"
 		if !IsFileScopedGlob(leaf) {
 			t.Fatalf("IsFileScopedGlob(%q) = false, want true (leaf wildcard)", leaf)
 		}
+		suffix := "**/" + p
+		if !IsFileScopedGlob(suffix) {
+			t.Fatalf("IsFileScopedGlob(%q) = false, want true (** with suffix)", suffix)
+		}
+		if IsFileScopedGlob("**") {
+			t.Fatal("IsFileScopedGlob(\"**\") = true, want false (bare doublestar)")
+		}
 	})
 }
 
 // TestGlobStaticPrefixDir pins the directory ancestor used in the refusal
-// message (and by landlockDirForGlob): the static prefix before the first
-// metachar, then its parent directory relative to the anchor.
+// message (and by landlockDirForGlob): the path.Clean'd glob, cut before its
+// first metachar, then its parent directory relative to the anchor.
 func TestGlobStaticPrefixDir(t *testing.T) {
 	cases := []struct {
 		glob string
@@ -79,7 +96,13 @@ func TestGlobStaticPrefixDir(t *testing.T) {
 		{"out.md", "."},
 		{"*.md", "."},
 		{"workspace/**", "workspace"},
-		{"workspace/", "workspace"},
+		{"dir/", "."},
+		{"dir", "."},
+		{"sub/dir/", "sub"},
+		{"**/x.md", "."},
+		{"**", "."},
+		{"a/**/b.md", "a"},
+		{"w*/out.md", "."},
 	}
 	for _, tc := range cases {
 		if got := GlobStaticPrefixDir(tc.glob); got != tc.want {

@@ -98,8 +98,10 @@ where the in-process matcher compares the literal prefix `work` but Landlock
 would collapse to the whole anchor — see `validateDoubleStarPlacement` in
 [`../../agent/exec/jail.go`](../../agent/exec/jail.go)). Filename-level
 enforcement for the subprocess tier is fundamentally a kernel gap; [#280](https://github.com/2389-research/tracker/issues/280)
-closes the policy mismatch by refusing to start a node that declares a
-file-scoped glob while bash is available (see the refusal section in
+closes every glob shape whose Landlock bound would be broader than the glob —
+plain file, leaf wildcard, trailing slash, suffix `**`, non-leaf metachar —
+by refusing to start a node that declares one while bash is available (see the
+refusal section in
 [`engine.md`](./engine.md#agent-jail-refusal-and-writable_paths_mode-642-648)).
 
 **Kernel / version requirements:** Landlock ABI **v3**, first available in
@@ -302,11 +304,15 @@ gate three ways before any agent token is spent:
   list, and malformed globs (absolute, `~`, any `..` segment, brace expansion,
   unsupported `**` placement, metachars before `**`, malformed character
   classes). Escape-flavored failures wrap `ErrPathEscape`; bad-shape failures
-  are plain errors. G1 also refuses a file-scoped glob (a plain file path like
-  `workspace/out.md`, or a leaf wildcard like `workspace/*.md`) when bash is
-  available (`tool_access` unset), because bash is bounded only to the glob's
-  directory ancestor (`workspace/` for `workspace/out.md`) — #280; fix with
-  `tool_access: read_only` / `none` or a directory-scoped glob (`workspace/**`).
+  are plain errors. G1 also refuses any glob whose final segment is not a bare
+  `**` when bash is available (`tool_access` unset), because bash is bounded
+  by Landlock to the directory ancestor of the glob's static prefix — broader
+  than the glob for a plain file path (`workspace/out.md` → `workspace/`), a
+  leaf wildcard (`workspace/*.md`), a non-leaf metachar without `**`
+  (`w*/out.md`), a trailing-slash directory glob (`dir/`, whose `path.Clean`
+  form bounds to its parent), or `**` with a suffix (`**/x.md`, `a/**/b.md`) —
+  #280; fix with `tool_access: read_only` / `none` or a `/**` glob
+  (`workspace/**`).
 - **G2 — unsupported backend.** `writable_paths` is refused on `claude-code`
   and `acp` (they run out-of-process; tracker cannot apply Landlock to them)
   and on any unknown backend (fail-closed). The check runs both at the
