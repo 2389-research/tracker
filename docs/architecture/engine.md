@@ -362,8 +362,9 @@ route at some point.
   `handleExitNode` still call `saveCheckpointWithTag`, since those redirect
   to another node.) The **terminal-halt** paths — `checkStrictFailure`'s
   dead stop, `handleRetryExhausted` with no `fallback_retry_target`, a
-  failed exit node, and an unsatisfied goal gate with no redirect — save
-  through `recordHalt` (#651), which stamps `Checkpoint.HaltedAt` with the
+  failed exit node, an unsatisfied goal gate with no redirect, and the
+  deterministic restart fail-fast abort (`abortDeterministicRestart`, #762) —
+  save through `recordHalt` (#651), which stamps `Checkpoint.HaltedAt` with the
   node the run died at so the next resume can tell "ended here" from
   "was on the way here".
 - **Fail-routing provenance** (#651): whenever the engine routes AWAY from a
@@ -947,7 +948,10 @@ detail keeps the legacy budget). Once `deterministicRestartLimit` (2)
 consecutive restarts carry the same signature, the next identical failure
 aborts with a typed `DeterministicRestartError`
 (`deterministic failure: <signature> repeated 2 times`) and `OutcomeFail`
-without spending the rest of `max_restarts`. A different signature resets the
+without spending the rest of `max_restarts`. Like `terminalFailureHalt` it
+preserves uncommitted WIP (#302) and records the halt (`HaltedAt` at the failed
+routing node), so `tracker -r` re-enters that node instead of skipping it as
+completed (#762). A different signature resets the
 consecutive count; a restart with no failure signature (a success-driven
 progress loop such as `MarkMilestoneDone -> PickNextMilestone`) clears it, so
 milestone and review-fix loops that make progress never trip the fail-fast.

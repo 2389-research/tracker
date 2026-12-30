@@ -83,7 +83,8 @@ func (cp *Checkpoint) GetFallbackOrigin(target string) (FallbackOriginRecord, bo
 
 // RecordHalt marks the node at which the run dead-stopped (#651): a
 // strict-failure halt, an exhausted retry budget with no fallback, a failed
-// exit node, or an unsatisfied goal gate with no redirect. Resume reads and
+// exit node, an unsatisfied goal gate with no redirect, or the deterministic
+// restart fail-fast abort (#762). Resume reads and
 // clears it — the halted node is re-executed (it may already sit in
 // CompletedNodes because OutcomeFail marks completion before routing), and,
 // when it was reached by fail-routing, the run rewinds to the origin instead.
