@@ -483,3 +483,20 @@ func TestAdaptPipelineEvent_JailDegraded(t *testing.T) {
 		t.Fatalf("msg = %+v", msg)
 	}
 }
+
+// TestAdaptPipelineEvent_Warning pins the #627 path: a run-level warning event
+// (an empty NodeID, e.g. an unpriced model under a cost ceiling) becomes a
+// MsgNodeWarning instead of being dropped, so the activity log shows it.
+func TestAdaptPipelineEvent_Warning(t *testing.T) {
+	evt := pipeline.PipelineEvent{
+		Type:    pipeline.EventWarning,
+		Message: `model "m" has no pricing entry: the cost ceiling will not bound usage priced at $0 for it.`,
+	}
+	msg, ok := AdaptPipelineEvent(evt).(MsgNodeWarning)
+	if !ok {
+		t.Fatalf("got %T, want MsgNodeWarning", AdaptPipelineEvent(evt))
+	}
+	if msg.NodeID != "" || msg.Message != evt.Message {
+		t.Fatalf("msg = %+v", msg)
+	}
+}

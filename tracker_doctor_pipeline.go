@@ -133,6 +133,7 @@ func validatePipelineGraph(out CheckResult, pipelineFile string, graph *pipeline
 	if ve != nil && len(ve.Warnings) > 0 {
 		out = pipelineValidationWarnings(out, pipelineFile, graph, ve)
 		appendDeprecatedModelWarnings(&out, graph)
+		appendUnpricedModelWarnings(&out, graph)
 		appendJailDegradeWarnings(&out, graph, execpkg.ProbeLandlock)
 		return out
 	}
@@ -148,6 +149,7 @@ func validatePipelineGraph(out CheckResult, pipelineFile string, graph *pipeline
 		out.Message = fmt.Sprintf("%s is valid", pipelineFile)
 	}
 	appendDeprecatedModelWarnings(&out, graph)
+	appendUnpricedModelWarnings(&out, graph)
 	appendJailDegradeWarnings(&out, graph, execpkg.ProbeLandlock)
 	return out
 }
@@ -234,6 +236,26 @@ func appendDeprecatedModelWarnings(out *CheckResult, graph *pipeline.Graph) {
 	if warned && out.Status == CheckStatusOK {
 		out.Status = CheckStatusWarn
 		out.Message = strings.TrimSuffix(out.Message, " is valid") + " is valid but pins a retired model"
+	}
+}
+
+// appendUnpricedModelWarnings warns, once per distinct model, when an agent
+// node (or the workflow default it inherits) pins a model the pricing catalog
+// does not price. Custom-gateway providers (openai-compat) and subscription
+// usage labels are $0 by design and never warned (#627). A warning bumps the
+// check status to warn if it was OK.
+func appendUnpricedModelWarnings(out *CheckResult, graph *pipeline.Graph) {
+	warned := false
+	for _, model := range unpricedModelsForGraph(graph) {
+		out.Details = append(out.Details, CheckDetail{
+			Status:  CheckStatusWarn,
+			Message: unpricedModelDoctorWarning(model),
+		})
+		warned = true
+	}
+	if warned && out.Status == CheckStatusOK {
+		out.Status = CheckStatusWarn
+		out.Message = strings.TrimSuffix(out.Message, " is valid") + " is valid but pins an unpriced model"
 	}
 }
 

@@ -38,7 +38,9 @@ func AdaptPipelineEvent(evt pipeline.PipelineEvent) tea.Msg {
 		return MsgNodeRetrying{NodeID: evt.NodeID, Message: evt.Message}
 	case pipeline.EventBackendResolved:
 		return MsgNodeInfo{NodeID: evt.NodeID, Message: pipelineEventMsg(evt)}
-	case pipeline.EventJailDegraded:
+	case pipeline.EventJailDegraded, pipeline.EventWarning:
+		// EventWarning covers run-level warnings (empty NodeID, e.g. the #627
+		// unpriced-model ceiling warning), which would otherwise be dropped.
 		return MsgNodeWarning{NodeID: evt.NodeID, Message: pipelineEventMsg(evt)}
 	case pipeline.EventValidationOverridden:
 		return adaptValidationOverridden(evt)
