@@ -71,6 +71,13 @@ interleaved with harness internals.
 
 ### Fixed
 
+- **Website builds on Hugo 0.166 (#638).** `site/hugo.toml` now sets
+  `security.allowContent = ["^text/html$"]`, whitelisting the raw `.html`
+  pages under `site/content/`. Hugo 0.162+ denies `text/html` content by
+  default, so local `cd site && hugo server` failed while CI (pinned to Hugo
+  0.161.1) still deployed. The explicit allowlist still denies `text/org` and
+  builds identically on 0.161.1.
+
 - **`run.json` no longer counts a subgraph agent's tokens twice (#717).** An
   agent nested in a `subgraph` / `manager_loop` child reported the same work
   under two node ids: its call-level lines (`llm_finish`, `turn_metrics`)

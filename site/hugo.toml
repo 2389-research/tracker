@@ -33,5 +33,11 @@ keepDocumentTags = true
 keepSpecialComments = true
 keepDefaultAttrVals = true
 
+[security]
+# site/content holds raw HTML pages; Hugo >= 0.162 denies text/html content
+# by default, which breaks local `hugo server` on newer versions. Allow only
+# that format so text/org stays denied.
+allowContent = ["^text/html$"]
+
 [taxonomies]
 # Taxonomies disabled — we don't classify pages by tag/category.
