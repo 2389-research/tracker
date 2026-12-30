@@ -46,13 +46,13 @@ interleaved with harness internals.
 ### Changed
 
 - **The README and the docs homepage show the live TUI (#458).** A recorded run
-  (`site/static/tui.gif`, 1200x720, ~13 s) now sits above the fold in both
+  (`site/static/tui.gif`, 1200x720, ~7 s) now sits above the fold in both
   places: in the README between the intro and Quick Start, and in the
   homepage hero (`.hero-shot`). The clip is a real capture of the binary built
   from this repo running a four-node pipeline (two `tool` gates, a multi-turn
-  agent node on `openai-compat`, a reporting node) in a scratch repo, so it
-  shows the pipeline panel with status lamps, the streaming per-node activity
-  log of agent tool calls, and the token/elapsed meter.
+  agent node on `openai-compat`, a reporting node) in a scratch repo: it shows
+  the pipeline panel with status lamps, the streaming per-node activity log of
+  agent tool calls and the token/elapsed meter, then the run summary.
 
 ### Fixed
 
