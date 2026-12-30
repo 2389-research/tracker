@@ -946,19 +946,25 @@ is `<nodeID>: <normalized FailureReason>` (falling back to the node's
 `tool_stderr` / `tool_stdout` context updates; an opaque failure with no
 detail keeps the legacy budget). Once the limit K (default
 `deterministicRestartLimit` = 2; see *Author override* below) consecutive
-restarts carry the same signature, the next identical failure aborts with a
-typed `DeterministicRestartError`
+restarts carry the same failure **detail**, the next identical failure aborts
+with a typed `DeterministicRestartError`
 (`deterministic failure: <signature> repeated K times`) and `OutcomeFail`
-without spending the rest of `max_restarts`. Like `terminalFailureHalt` it
-preserves uncommitted WIP (#302) and records the halt (`HaltedAt` at the failed
+without spending the rest of `max_restarts`. The consecutive count compares
+the normalized detail alone, ignoring which node produced it (#768), so a
+two-node loop whose nodes alternate failing with the same detail (A then B,
+same restart target) still trips the fail-fast instead of resetting the count
+on every hop; the node ID stays in the operator-facing signature only. Like
+`terminalFailureHalt` itpreserves uncommitted WIP (#302) and records the halt (`HaltedAt` at the failed
 routing node), so `tracker -r` re-enters that node instead of skipping it as
-completed (#762). A different signature resets the
+completed (#762). A different detail resets the
 consecutive count; a restart with no failure signature (a success-driven
 progress loop such as `MarkMilestoneDone -> PickNextMilestone`) clears it, so
 milestone and review-fix loops that make progress never trip the fail-fast.
-The per-target tracker (`cp.RestartSignatures`) is persisted in the checkpoint
-and reset by `resetEnclosedRestartBudgets` together with the nested restart
-budgets (#643).
+The per-target tracker (`cp.RestartSignatures`) stores the signature, the
+detail, and the count; it is persisted in the checkpoint and reset by
+`resetEnclosedRestartBudgets` together with the nested restart budgets (#643).
+A pre-#768 checkpoint has no stored detail, and the count falls back to the
+detail parsed from its `<nodeID>: <detail>` signature.
 
 **Author override** (#767): the default limit is K=2
 (`deterministicRestartLimit`); a workflow can override it with
@@ -981,10 +987,9 @@ rejects a bad graph or node value, the dippin adapter rejects a bad `params:`
 value at load time (dippin has no typed field yet), and an engine handed an
 invalid value anyway fails the run with the config error instead of falling
 back to K=2. Two shapes still keep the full legacy budget — a failure with no
-detail (`auto_status` prose), and a two-node loop whose nodes alternate
-failures (the signature names the failing node, so the count resets on every
-hop).
-
+detail (`auto_status` prose), and an alternating-node loop where either hop
+carries no detail or the two hops route to different restart targets (the
+tracker is per-target, #603).
 **Per-target budget** (#603): each loop target has its own restart budget
 keyed in `cp.RestartCounts[target]`, so a fix loop on milestone 1 no longer
 drains the restart budget milestone 10 needs. `cp.RestartCount` is retained as

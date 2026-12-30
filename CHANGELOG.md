@@ -30,6 +30,16 @@ interleaved with harness internals.
   positive integer; the engine fails the run on an invalid value rather than
   defaulting).
 
+### Fixed
+
+- **Deterministic restart fail-fast counts alternating failing nodes (#768).**
+  The consecutive-identical-restart tracker compared the whole
+  `<nodeID>: <detail>` signature, so a two-node loop whose nodes alternated
+  failing with the same detail reset the count on every hop and burned the
+  full `max_restarts` budget. The count now compares the normalized failure
+  detail across nodes (`RestartSignatureState.Detail`); a changed detail and a
+  failure with no detail still keep the full budget.
+>>>>>>> eaa114f9 (fix(engine): count alternating-node restart failures by detail (#768))
 ## [0.83.0] - 2026-12-30
 
 ### Added

@@ -46,9 +46,14 @@ type FailureSignature struct {
 
 // RestartSignatureState is one restart target's consecutive-identical-restart
 // tracker (#753): the signature of its most recent restart's failure and how
-// many consecutive restarts carried it.
+// many consecutive restarts carried it. Detail is the normalized failure
+// detail without the node ID — the equality key #768 compares so a loop whose
+// failing node alternates still counts the same deterministic failure.
+// Signature stays the operator-facing "<nodeID>: <detail>" of the latest
+// failure; pre-#768 checkpoints lack Detail and fall back to parsing Signature.
 type RestartSignatureState struct {
 	Signature string `json:"signature,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 	Count     int    `json:"count,omitempty"`
 }
 
@@ -135,6 +140,17 @@ func (e *Engine) recordRestartFailure(s *runState, nodeID string, outcome *Outco
 // the outcome carries no failure detail at all — an opaque failure cannot be
 // judged deterministic, so it keeps the legacy max_restarts budget.
 func failureOutcomeSignature(nodeID string, outcome *Outcome) string {
+	detail := failureOutcomeDetail(outcome)
+	if detail == "" {
+		return ""
+	}
+	return nodeID + ": " + detail
+}
+
+// failureOutcomeDetail derives the bounded normalized failure detail without
+// the node ID (#768): the part compared across failing nodes so an alternating
+// A/B loop still trips the deterministic fail-fast.
+func failureOutcomeDetail(outcome *Outcome) string {
 	detail := outcome.FailureReason
 	if detail == "" {
 		detail = outcome.ContextUpdates[ContextKeyToolStderr]
@@ -142,11 +158,7 @@ func failureOutcomeSignature(nodeID string, outcome *Outcome) string {
 	if detail == "" {
 		detail = outcome.ContextUpdates[ContextKeyToolStdout]
 	}
-	detail = normalizeFailureSignature(detail)
-	if detail == "" {
-		return ""
-	}
-	return nodeID + ": " + detail
+	return normalizeFailureSignature(detail)
 }
 
 // normalizeFailureSignature collapses runs of whitespace to single spaces and
@@ -168,19 +180,42 @@ func normalizeFailureSignature(raw string) string {
 	return "…" + string(runes[len(runes)-maxFailureSignatureLen:]) + fmt.Sprintf(" #%x", sum[:6])
 }
 
-// restartFailureSignature resolves the signature of the failure that caused
-// this restart: the routing node's own failure when it failed, otherwise the
-// recorded most recent failure if it was the restart target itself.
-func (e *Engine) restartFailureSignature(s *runState, restartTarget, routingNode string) string {
+// restartFailureSignature resolves the signature and normalized detail of the
+// failure that caused this restart: the routing node's own failure when it
+// failed, otherwise the recorded most recent failure if it was the restart
+// target itself. The detail strips the node prefix (#768).
+func (e *Engine) restartFailureSignature(s *runState, restartTarget, routingNode string) (signature, detail string) {
 	if s.lastOutcome.Status == OutcomeFail {
-		if sig := failureOutcomeSignature(routingNode, &s.lastOutcome); sig != "" {
-			return sig
+		if d := failureOutcomeDetail(&s.lastOutcome); d != "" {
+			return routingNode + ": " + d, d
 		}
 	}
 	if lf, ok := s.cp.GetLastFailure(); ok && lf.NodeID == restartTarget {
-		return lf.Signature
+		return lf.Signature, failureSignatureDetail(lf.NodeID, lf.Signature)
 	}
-	return ""
+	return "", ""
+}
+
+// failureSignatureDetail extracts the normalized detail from a
+// "<nodeID>: <detail>" signature, the part #768 compares across nodes.
+func failureSignatureDetail(nodeID, signature string) string {
+	if prefix := nodeID + ": "; strings.HasPrefix(signature, prefix) {
+		return strings.TrimPrefix(signature, prefix)
+	}
+	return signature
+}
+
+// restartSignatureDetail returns a tracker state's normalized failure detail,
+// falling back to the detail embedded in a pre-#768 "<nodeID>: <detail>"
+// signature so a resumed legacy checkpoint keeps its fail-fast count.
+func restartSignatureDetail(state RestartSignatureState) string {
+	if state.Detail != "" {
+		return state.Detail
+	}
+	if _, detail, ok := strings.Cut(state.Signature, ": "); ok {
+		return detail
+	}
+	return state.Signature
 }
 
 // trackRestartFailureSignature computes the failure signature that motivated
@@ -194,31 +229,37 @@ func (e *Engine) restartFailureSignature(s *runState, restartTarget, routingNode
 // restart such as MarkMilestoneDone -> PickNextMilestone — clears the tracker
 // instead, so progress loops never trip the fail-fast.
 //
+// The consecutive count matches on the normalized failure detail alone (#768),
+// ignoring which node produced it, so a loop that alternates failing nodes
+// still aborts after K identical details.
+//
 // Returns a non-nil *DeterministicRestartError when the same signature has
 // already driven the resolved deterministic_restart_limit (#767, default
 // deterministicRestartLimit) consecutive restarts; the caller aborts without
 // counting another restart. A limit of `off` disables the fail-fast (the
 // tracker is cleared); an invalid configured value is returned as an error
-// (fail-closed) rather than silently falling back to the default.
+// (fail-closed) rather than silently falling back to the default. A
+// *DeterministicRestartError result marks a fail-fast abort.
 func (e *Engine) trackRestartFailureSignature(s *runState, restartTarget, routingNode string) error {
 	limit, err := e.restartLimitFor(restartTarget, routingNode)
 	if err != nil {
 		return err
 	}
-	sig := e.restartFailureSignature(s, restartTarget, routingNode)
-	if sig == "" || limit.Off {
+	sig, detail := e.restartFailureSignature(s, restartTarget, routingNode)
+	if sig == "" || detail == "" || limit.Off {
 		s.cp.ClearRestartSignature(restartTarget)
 		return nil
 	}
 	prev := s.cp.RestartSignatureFor(restartTarget)
-	if prev.Signature == sig && prev.Count >= limit.Limit {
+	prevDetail := restartSignatureDetail(prev)
+	if prevDetail == detail && prev.Count >= limit.Limit {
 		return &DeterministicRestartError{Target: restartTarget, Signature: sig, Repeated: prev.Count}
 	}
 	count := 1
-	if prev.Signature == sig {
+	if prevDetail == detail {
 		count = prev.Count + 1
 	}
-	s.cp.SetRestartSignature(restartTarget, RestartSignatureState{Signature: sig, Count: count})
+	s.cp.SetRestartSignature(restartTarget, RestartSignatureState{Signature: sig, Detail: detail, Count: count})
 	return nil
 }
 
