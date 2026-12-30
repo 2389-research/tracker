@@ -33,6 +33,8 @@ Notes on reading the cells:
 - An RDAP `404` is evidence, not a hold on the name. Anyone can register the name before the gate decides.
 - `rdap.org` answers HTTP 429 when a burst of queries arrives. Every 429 was retried until it answered, so no cell reports a 429.
 - Sanity check on 2026-12-30: `google.dev` returns 200, and `zzqqxxyy9x8.dev` and `zzqqxxyy9x8.ai` return 404. The 404 shape does mark an unregistered name.
+- Not checked: the npm package namespace, which `460-naming-discoverability.md` §5B lists among the availability criteria. This memo screens domains, GitHub, the Go module path, Homebrew and trademarks only.
+- For brevity a cell's command drops `gh api`'s `-i` (the response header); the reading in the cell notes the status it returned.
 
 ## 1. Summary
 
@@ -40,9 +42,9 @@ Notes on reading the cells:
 |---|---|---|---|---|---|---|---|---|---|
 | **Conduro** | 1: orchestration + budget/ledger | registered | likely available | registered | taken (organization) | free | free | free | no USPTO record found (EUIPO inconclusive); Heraeus claims "Conduro®" in electronics materials |
 | **Relvo** | 2: pipeline / relay / route | registered | likely available | registered | taken (user) | free | free | free | no USPTO record found (EUIPO inconclusive); Canadian classes 9/25/35/41/42 application pending |
-| **Pravon** | 3: invented CVCVC word | registered | likely available | registered | taken (user) | free | free | free | US application 50121976 live in class 16; no class 9/42 US record found (EUIPO inconclusive) |
+| **Pravon** | 3: short invented CVC/CVCV word | registered | likely available | registered | taken (user) | free | free | free | US application 50121976 live in class 16; no class 9/42 US record found (EUIPO inconclusive) |
 | **Ducen** | 4: Latin *ducere*, to lead or steer | registered | registered | likely available | taken (user) | free | free | free | no USPTO record found (EUIPO inconclusive); active software-services brand uses the name |
-| **Keelson** | 6: nautical / keel metaphor | registered | registered | registered | taken (user) | free | free | free | US class 42 mark cancelled in 2018; live marks exist in other classes (EUIPO inconclusive) |
+| **Keelson** | 6: nautical / keel metaphor | registered | registered | registered | taken (user) | free | free | free | US class 42 mark cancelled in 2018; other-class marks reported on third-party mirrors, live status unverified (EUIPO inconclusive) |
 
 Facts that hold for all five candidates:
 
@@ -109,7 +111,7 @@ Records found outside the USPTO and EUIPO, 2026-12-30:
 
 ### 2.3 Pravon
 
-**Direction:** short invented CVCVC word (460 §5B direction 3).
+**Direction:** short invented CVC/CVCV word (460 §5B direction 3).
 **Rationale:** a two-syllable invented word in the Trino/Vercel shape, spelled as it sounds, with no dictionary meaning to fight.
 **Risk:** a live US application (serial 50121976, class 16, filed 2026-09-22) already exists, and the name is in use in the Czech Republic and India.
 
@@ -175,7 +177,7 @@ Other records, 2026-12-30: Ducen It Private Limited (Chennai, incorporated 2005-
 | Homebrew formula | 404, no core formula | 2026-12-30 | `curl -s https://formulae.brew.sh/api/formula/keelson.json` |
 | Homebrew cask | 404, no core cask | 2026-12-30 | `curl -s https://formulae.brew.sh/api/cask/keelson.json` |
 | 2389 tap formula | absent | 2026-12-30 | `gh api repos/2389-research/homebrew-tap/contents/Formula` |
-| USPTO | serial 78633786, KEELSON, class 42 (web development software services), Advanced Tel, Inc., registered 2007-11-27, CANCELLED - SECTION 8 as of 2018-06-29. A live mark 75122396 (Keelson Partners, insurance and financial services) and a building-materials mark 99794486 exist. No live class 9/42 record found | 2026-12-30 | `https://furm.com/trademarks/keelson-78633786`; `https://tsdr.uspto.gov/statusview/sn78633786`; `https://tmsearch.uspto.gov/search/search-results?q=keelson` |
+| USPTO | serial 78633786, KEELSON, class 42 (web development software services), Advanced Tel, Inc., registered 2007-11-27, CANCELLED - SECTION 8 as of 2018-06-29. A mark 75122396 (Keelson Partners, insurance and financial services) and a building-materials mark 99794486 are reported on third-party mirrors; their live status was not read off either registry. No live class 9/42 record found | 2026-12-30 | `https://furm.com/trademarks/keelson-78633786`; `https://tsdr.uspto.gov/statusview/sn78633786`; `https://tmsearch.uspto.gov/search/search-results?q=keelson` |
 | EUIPO | inconclusive, see §4 | 2026-12-30 | queries below; `https://euipo.europa.eu/eSearch/#basic/1+1+1+1/100+100+100+100/keelson` |
 
 USPTO web searches (2026-12-30): `"Keelson" trademark software company`.
@@ -189,7 +191,7 @@ This section lists the facts the gate can weigh. It carries no ordering and no r
 - GitHub: every handle is taken (Conduro as an organization, the other four as users). The repository `2389-research/<name>` is free for all five.
 - Go: `github.com/2389-research/<name>` has no versions for all five.
 - Homebrew: no core formula, no core cask, and no 2389 tap formula for any of the five. The 2389 tap already carries `tracker.rb` and `dippin-lang.rb`.
-- Trademark: no live US class 9/42 registration turned up for any candidate. Two live applications in other classes appear (PRAVON 50121976 class 16; KEELSON 75122396 insurance and 99794486 building materials). The Relvo Canadian application covers classes 9 and 42.
+- Trademark: no live US class 9/42 registration turned up for any candidate. Two applications in other classes are reported (PRAVON 50121976 class 16; KEELSON 75122396 insurance and 99794486 building materials) from third-party mirrors; their live status is unverified. The Relvo Canadian application covers classes 9 and 42.
 - Every candidate name has some existing company or product use outside this project. See the risk line for each candidate.
 
 ## 4. Lookups that did not answer, and what was done instead
