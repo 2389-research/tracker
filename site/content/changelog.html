@@ -28,6 +28,7 @@ jsonld:
   </section>
 
   <nav class="page-toc" aria-label="Versions">
+    <a href="#v0-83-0">v0.83.0</a>
     <a href="#v0-82-0">v0.82.0</a>
     <a href="#v0-81-0">v0.81.0</a>
     <a href="#v0-80-1">v0.80.1</a>
@@ -160,6 +161,37 @@ jsonld:
       </div>
     </details>
   </nav>
+
+  <!-- ═══ v0.83.0 ═══ -->
+  <section class="glass" id="v0-83-0" style="border-left: 3px solid var(--orange-600);">
+    <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+      <h2 style="margin: 0;"><a href="https://github.com/2389-research/tracker/releases/tag/v0.83.0" style="color: inherit; text-decoration: none;">v0.83.0</a></h2>
+      <span class="badge">2026-12-30</span>
+      <a href="https://github.com/2389-research/tracker/releases/tag/v0.83.0" style="font-size: 0.8rem; color: var(--orange-600);">release notes &rarr;</a>
+    </div>
+    <p style="color: var(--text-secondary);">Pause at a human gate and answer from anywhere: a run without a terminal stops at its gate and <code>tracker answer</code> resumes it; deterministic restart fail-fast; honest subgraph accounting and milestone-scoped tests; a Claude Code refusal policy; dippin-lang v0.84.0.</p>
+    <h4>Added</h4>
+    <ul style="margin-left: 1.5rem; color: var(--text-secondary); margin-bottom: 1rem;">
+      <li><strong><code>tracker answer</code> and pause mode for human gates (#732).</strong> Without a terminal on stdin (an agent&rsquo;s shell, CI, a script) or with <code>--json</code>, a run stops at its first human gate in the resumable <code>paused_gate</code> status, exits <strong>4</strong>, and prints the gate (question, options, full prompt) and the exact command that answers it; <code>&lt;run dir&gt;/gate.json</code> mirrors it for agents. <code>tracker answer</code> lists waiting runs, shows a gate, and resumes a run from an answer validated against the checkpoint record, rebuilding it from how it was started and refusing a changed workflow. <code>--gates auto|console|pause</code> picks the behaviour explicitly. Library seam: <code>Config.GateMode: &quot;pause&quot;</code>, <code>tracker.Answer</code>, <code>tracker.WaitingRuns</code>, <code>handlers.PausingInterviewer</code>, and a per-run OS file lock on every resume (<code>pipeline.ErrRunLocked</code>).</li>
+      <li><strong><code>on_permission_denial: warn</code> for Claude Code nodes (#749).</strong> A node whose tool call Claude Code refused used to fail even when the model worked around it and answered <code>STATUS: success</code>. <code>on_permission_denial: warn</code> logs the refusal and lets the node finish on its own result; the default stays <code>fail</code>. The fail path records the refusal count and tool names in the <code>permission_denied</code> context key so a conditional edge can route a refused-but-answered node.</li>
+      <li><strong>Session stop reasons reach hosts (#754).</strong> <code>agent.EventSessionEnd</code> now carries <code>Disposition</code>, and <code>pipeline.SessionStats.Disposition</code> the same token in the trace (<code>run.json</code>) for native sessions; the <code>--json</code> stream and <code>activity.jsonl</code> write it as <code>disposition</code> on <code>session_end</code> lines.</li>
+      <li><strong>Deterministic restart fail-fast (#753).</strong> A loop that keeps failing with the same failure signature aborts after 2 consecutive identical restarts with a typed <code>DeterministicRestartError</code> and <code>OutcomeFail</code>, well under <code>max_restarts</code>. Loops whose failure changes on each attempt, or progress loops such as milestone advances, keep the full budget.</li>
+    </ul>
+    <h4>Changed</h4>
+    <ul style="margin-left: 1.5rem; color: var(--text-secondary); margin-bottom: 1rem;">
+      <li><strong>Unmatched freeform replies on labeled human gates no longer route by lexical target order (#721).</strong> A reply that matches no edge label now takes an unconditional outgoing edge labeled <code>other</code> when one is declared; otherwise the gate fails with an error naming it. Both paths emit <code>conditional_fallthrough</code> (priority <code>other</code>). Existing workflows that rely on arbitrary typed text at a labeled gate must add an <code>other</code>-labeled edge.</li>
+      <li><strong>dippin-lang v0.83.0 &rarr; v0.84.0 (#745).</strong> Catalog data only; the <code>pricing</code> API is unchanged. Mistral <code>mistral-large-4</code> is about half price, and the Mistral-hosted <code>deepseek-v4-1-flash-1017</code> is added. <code>PinnedDippinVersion</code> and the models table bump to match.</li>
+      <li><strong>Without a terminal, human gates pause instead of reading stdin.</strong> A script that piped answers into the console prompt now gets exit 4 at the first gate; pass <code>--gates console</code> for the old behaviour. A <code>--json</code> run also pauses, even at a terminal. <code>--auto-approve</code>, <code>--autopilot</code> and <code>--webhook-url</code> are unchanged.</li>
+    </ul>
+    <h4>Fixed</h4>
+    <ul style="margin-left: 1.5rem; color: var(--text-secondary); margin-bottom: 1rem;">
+      <li><strong><code>build_product</code> / superspec: a Go milestone with no changed <code>.go</code> files is no longer tested whole (#758).</strong> With a known milestone range an empty Go scope now skips the stack (or reports <code>NOT-YET-VERIFIABLE</code>, exit 3), instead of falling back to <code>go test ./...</code> and counting the prior milestone&rsquo;s passing tests. The <code>./...</code> fallback applies only when the range is unknown.</li>
+      <li><strong><code>build_product</code> / superspec: an unchanged cargo member crate is no longer tested whole (#726).</strong> With a known milestone range an empty cargo scope now skips the stack instead of falling back to <code>cargo test</code> and counting the prior milestone&rsquo;s passing suite; a milestone whose cargo scope has no crate to test is <code>NOT-YET-VERIFIABLE</code>.</li>
+      <li><strong>Subgraph events now carry the parent run&rsquo;s run id (#718).</strong> A subgraph child engine starts from the inherited run id, so its events, trace and result correlate with the parent run in the NDJSON log and anywhere events are grouped by <code>run_id</code>.</li>
+      <li><strong><code>run.json</code> no longer counts a subgraph agent&rsquo;s tokens twice (#717).</strong> The agent-side node-scoped handler now composes the id (<code>&quot;&lt;scope&gt;/&lt;existing&gt;&quot;</code>) as its pipeline-side twin does, so one node has one id across every stream and a subgraph container no longer double-books its children&rsquo;s spend.</li>
+      <li><strong>Website builds on Hugo 0.166 (#638).</strong> <code>site/hugo.toml</code> sets <code>security.allowContent = [&quot;^text/html$&quot;]</code>, whitelisting the raw <code>.html</code> pages under <code>site/content/</code> that Hugo 0.162+ denies by default.</li>
+    </ul>
+  </section>
 
   <!-- ═══ v0.82.0 ═══ -->
   <section class="glass" id="v0-82-0" style="border-left: 3px solid var(--orange-600);">

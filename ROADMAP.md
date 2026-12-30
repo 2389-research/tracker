@@ -21,11 +21,12 @@ with it.
 ### Agent-driven Tracker — *next up: sub-project 2 of the competitive-analysis plan*
 Let an agent (Claude Code first) install Tracker, run workflows for you and
 relay their human gates, without a TTY.
-- **2a — pause at a human gate**: a non-interactive gate mode. At a gate the
-  run checkpoints and exits as a resumable `paused` terminal (beside
-  `paused_billing`); `tracker -r <run> --answer <label or text>` resumes it,
-  bound to the gate it answers. Serves any non-TTY driver (agents, CI,
-  scripts) and is the base for an attention queue of waiting runs.
+- **2a — pause at a human gate**: ✅ shipped (v0.83.0, #732). A non-TTY run
+  stops at a human gate in the resumable `paused_gate` status (exit 4) and
+  `tracker answer <run-id> <answer>` validates the answer against the
+  checkpoint and resumes it; also a library seam (`Config.GateMode: "pause"`,
+  `tracker.Answer`, `tracker.WaitingRuns`), a per-run OS file lock on every
+  resume, and `gate.json` mirrored for agents.
 - **2b — Claude Code skill + `install.md`**: shipped from this repo as a
   plugin in the 2389 marketplace, in three rungs — onboarding (install, then
   `explain` / `quickfix`), driving (run built-ins, relay gates, `diagnose`),
@@ -55,11 +56,6 @@ First-class parallel milestones, so branches retry and resume independently.
 
 ### 2 · `.dip` language & engine expressiveness — *milestone*
 - **#641** — a workflow-level progress narrator.
-- **#721** — route an unmatched freeform gate reply explicitly, not by
-  lexical target order (`quickfix` relies on the order today).
-- **#717 / #718** — subgraph accounting: `run.json` totals count subgraph
-  tokens twice; subgraph events carry the child's run ID.
-- **#726** — `verify.sh` tests an unchanged cargo member crate whole.
 
 ### 3 · Library, CLI & refactor quality — *milestone*
 - **#463** — the run-flag surface (~36 flags) needs presets or progressive
@@ -75,7 +71,6 @@ First-class parallel milestones, so branches retry and resume independently.
 - **#458 / #459 / #581** — show the TUI; lead with the trust story; a /trust
   page.
 - **#461 / #464** — the Dippin adoption path; relocate the research tooling.
-- **#638** — local `hugo server` on Hugo 0.166.
 
 ---
 
@@ -88,8 +83,8 @@ After the agent-driven work (Now), from the 2026-10 competitive analysis:
 - **An issue → PR built-in**: take a GitHub issue to a reviewed branch and a
   pull request, building on `quickfix`'s worktree and gate.
 - **An attention queue**: the runs waiting on you (paused at a gate, paused on
-  billing, failed) in one list, with notifications; pause-at-gate (Now) is its
-  base.
+  billing, failed) in one list, with notifications; pause-at-gate (shipped
+  v0.83.0) is its base.
 - **Runtime `for_each` fan-out**: fan a node out over a list produced at run
   time.
 
@@ -100,6 +95,22 @@ After the agent-driven work (Now), from the 2026-10 competitive analysis:
 ## Recently shipped
 
 Workstreams that were in the Now tier until their milestones closed.
+
+### Pause at a human gate — ✅ shipped (v0.83.0; #732, #749, #753, #754)
+Sub-project 2a of the competitive-analysis plan (2b, the Claude Code skill,
+stays in Now): without a terminal on stdin (an agent's shell, CI, a script) or
+with `--json`, a run stops at its first human gate in the resumable
+`paused_gate` status, exits 4, and `tracker answer` validates an answer against
+the checkpoint and resumes the run — with a library seam (`Config.GateMode`,
+`tracker.Answer`, `tracker.WaitingRuns`), a per-run OS file lock on every
+resume, and `gate.json` mirrored for agents (#732). Also shipped:
+`on_permission_denial: warn` and the `permission_denied` context key (#749),
+session stop `Disposition` on `session_end` and in `run.json` (#754),
+deterministic restart fail-fast (#753), explicit `other`-edge routing for
+unmatched freeform gate replies (#721), and the subgraph accounting fixes
+(#717, #718). `build_product` / superspec no longer test a whole module for an
+unchanged Go or cargo scope (#758, #726); dippin-lang → v0.84.0 (#745), and the
+Hugo 0.166 text/html content allowlist (#638).
 
 ### Resume trust & provider-pause hardening — ✅ shipped (v0.82.0; #714, #722)
 A checkpoint-restored tool_command-safe key (`outcome`, `preferred_label`,
@@ -125,7 +136,8 @@ read_only`, and `tracker doctor` checking the backends a pipeline actually
 needs (#716). Shipped with it: `TRACKER_CLAUDE_BIN` and every run naming the
 `claude` it ran (#719), and dippin-lang v0.80.0 (#698). Follow-ups: dippin-lang#54 (`read_only` in dippin; removes
 tracker's DIP139 stopgap), dippin-lang#338 (workflow-level `defaults:
-backend`), #721 (route unmatched gate replies explicitly, not lexically).
+backend`), #721 (route unmatched gate replies explicitly, not lexically —
+shipped v0.83.0).
 Next: *Agent-driven Tracker* (Now).
 
 ### ChatGPT-subscription auth — ✅ shipped (v0.80.0)
