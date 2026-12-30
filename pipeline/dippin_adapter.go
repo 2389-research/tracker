@@ -195,8 +195,12 @@ func convertNode(irNode *ir.Node) (*Node, error) {
 		Attrs: make(map[string]string),
 	}
 
-	// Extract kind-specific config into attrs
+	// Extract kind-specific config into attrs, then reject an invalid #767
+	// deterministic_restart_limit value (params: passthrough) at load time.
 	if err := extractNodeAttrs(irNode.Config, gNode.Attrs); err != nil {
+		return nil, err
+	}
+	if err := validateDeterministicRestartLimitAttr(gNode.Attrs); err != nil {
 		return nil, err
 	}
 
@@ -336,21 +340,6 @@ func extractAgentSecurityAttrs(cfg ir.AgentConfig, attrs map[string]string) {
 	if cfg.WritablePathsMode != "" {
 		attrs[AttrWritablePathsMode] = cfg.WritablePathsMode
 	}
-}
-
-// validateWritablePathsModeAttr rejects a writable_paths_mode (#648) that is
-// not exactly one of the two modes. The key arrives from the typed IR field
-// (dippin-lang#307) or the legacy Params spill; either way this is the
-// load-time fail-closed point: a typo ("Prefer", "prefer ") can never reach
-// the jail as a not-require value. addIRNodes prefixes the error with
-// `node <id>:`.
-func validateWritablePathsModeAttr(attrs map[string]string) error {
-	for _, key := range writablePathsModeKeys(attrs) {
-		if err := ValidateWritablePathsMode(attrs[key]); err != nil {
-			return fmt.Errorf("%w (attr %q)", err, key)
-		}
-	}
-	return nil
 }
 
 // extractAgentPromptAttrs sets prompt, system prompt, model, and provider attrs.
