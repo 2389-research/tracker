@@ -562,11 +562,7 @@ func (e *Engine) applyOutcome(s *runState, currentNodeID string, outcome *Outcom
 	// what the handler returned for downstream edge handling.
 	s.lastOutcome = *outcome
 
-	s.pctx.Merge(outcome.ContextUpdates)
-	s.pctx.SetInternal(internalKeyFreeformFallback, "")
-	if outcome.FreeformFallback {
-		s.pctx.SetInternal(internalKeyFreeformFallback, "true")
-	}
+	mergeOutcomeContext(s.pctx, outcome)
 
 	isGate := isGoalGate(e.nodeOrDefault(currentNodeID))
 	if isGate {

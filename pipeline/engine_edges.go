@@ -295,27 +295,37 @@ func (e *Engine) selectUnmatchedFreeform(runID string, edges []*Edge, conditions
 }
 
 // findOtherEdge returns the first unconditional outgoing edge labeled `other`
-// (or whose Choice routing key is `other`), case-insensitively. Conditional
-// edges were already evaluated by selectByCondition, so a guarded `other` edge
-// whose guard failed must not be selected here.
+// (or whose Choice routing key is `other`), case-insensitively. Label wins
+// over Choice. Conditional edges were already evaluated by selectByCondition,
+// so a guarded `other` edge whose guard failed must not be selected here.
 func findOtherEdge(edges []*Edge) *Edge {
-	for _, edge := range edges {
-		if edge.Condition != "" {
-			continue
-		}
-		if strings.EqualFold(strings.TrimSpace(edge.Label), "other") {
-			return edge
-		}
+	if edge := findOtherRoute(edges, func(e *Edge) string { return e.Label }); edge != nil {
+		return edge
 	}
+	return findOtherRoute(edges, func(e *Edge) string { return e.Choice })
+}
+
+// findOtherRoute returns the first unconditional edge whose route key reads
+// "other" (case-insensitive, trimmed).
+func findOtherRoute(edges []*Edge, routeKey func(*Edge) string) *Edge {
 	for _, edge := range edges {
-		if edge.Condition != "" {
-			continue
-		}
-		if strings.EqualFold(strings.TrimSpace(edge.Choice), "other") {
+		if edge.Condition == "" && strings.EqualFold(strings.TrimSpace(routeKey(edge)), "other") {
 			return edge
 		}
 	}
 	return nil
+}
+
+// mergeOutcomeContext merges the outcome's context updates into the run
+// context and records the per-node freeform-fallback marker (#721) that edge
+// selection reads. The marker is cleared on every outcome so a prior node's
+// fallback cannot leak into the next node's routing.
+func mergeOutcomeContext(pctx *PipelineContext, outcome *Outcome) {
+	pctx.Merge(outcome.ContextUpdates)
+	pctx.SetInternal(internalKeyFreeformFallback, "")
+	if outcome.FreeformFallback {
+		pctx.SetInternal(internalKeyFreeformFallback, "true")
+	}
 }
 
 // selectBySuggested matches edges by handler-suggested next node IDs.
