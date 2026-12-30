@@ -87,6 +87,23 @@ interleaved with harness internals.
   run id (`initialRunID`), so its events, trace, and result correlate with the
   parent run.
 
+- **`build_product` / superspec: an unchanged cargo member crate is no
+  longer tested whole (#726).** Every `Cargo.toml` is its own stack, so in
+  milestone mode an UNCHANGED member crate's stack found no changed `.rs` and
+  fell back to `cargo test`, counting the prior milestone's passing suite as
+  this milestone's positive executed count — a test-less milestone greened on
+  it whenever Decompose declared no contract test (the #901 scoping hole).
+  With a known milestone range an empty cargo scope now SKIPS the stack (no
+  tests run, no names listed), and so does a root stack whose changed `.rs`
+  resolve to no `[package]` crate; the whole-workspace fallback applies only
+  when the milestone range is unknown (no base). The deny-by-default verdict
+  then holds: a milestone that authored no test is `NOT-YET-VERIFIABLE`
+  (exit 3), not green. Fixture suite V15 (`lib/verify_test.sh`): an unchanged
+  member crate printing real per-test lines stays out of the manifest while
+  the changed test-less crate yields exit 3, a green control counts the
+  changed crate's own test, and a non-git tree still falls back to the whole
+  workspace; V14 updated (nothing changed / virtual-root change → skip).
+  Superspec's parity copy re-synced.
 
 - **`run.json` no longer counts a subgraph agent's tokens twice (#717).** An
   agent nested in a `subgraph` / `manager_loop` child reported the same work

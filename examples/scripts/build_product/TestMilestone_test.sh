@@ -286,7 +286,13 @@ rm -f "$COUNTER"
 # 9d. Rust workspace: milestone 2 declares inspector::test_inspect_contract
 #     but never adds it → red; adding the test (it now appears in cargo's
 #     per-test lines) → green. A crate-prefixed path matches by `::` suffix.
-rm -f "$WORK/go.mod"; touch "$WORK/Cargo.toml"; reset_rc
+#     A [package] manifest + a changed .rs put the crate in milestone scope
+#     (#726: a cargo stack with nothing changed is skipped, so the fixture
+#     needs a crate the milestone changed for the shim to run).
+rm -f "$WORK/go.mod"
+printf '[package]\nname = "inspector"\nversion = "0.1.0"\n' > "$WORK/Cargo.toml"
+mkdir -p "$WORK/src"; echo 'pub fn inspect() {}' > "$WORK/src/lib.rs"
+reset_rc
 printf 'inspector::test_inspect_contract\n' > "$CT"
 set_out cargo test "running 2 tests
 test loader::test_load_contract ... ok
@@ -352,7 +358,7 @@ test result: ok. 1 passed; 0 failed; 1 ignored"
 run
 check "ct rust ignored: red"         "1" "$RC"
 check "ct rust ignored: named"       "yes" "$(ohas '  MISSING: inspector::test_inspect_contract')"
-rm -f "$WORK/Cargo.toml" "$COUNTER"; reset_rc
+rm -f "$WORK/Cargo.toml" "$COUNTER"; rm -rf "$WORK/src"; reset_rc
 # 9e. pytest: nodeid exact, a parametrized id by prefix, and a bare test
 #     name by `::` suffix; a declared test absent from -rA → red.
 touch "$WORK/pyproject.toml"
