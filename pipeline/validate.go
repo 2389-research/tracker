@@ -162,6 +162,8 @@ func validateGraph(g *Graph) *ValidationError {
 	// #648: writable_paths_mode must be exactly require|prefer (fail-closed on
 	// typos). Runs for every source — dippin does not validate this params key.
 	validateWritablePathsMode(g, ve)
+	// #767: deterministic_restart_limit must be off or a positive integer.
+	validateDeterministicRestartLimit(g, ve)
 
 	// Surface dippin-lang lint warnings (DIP1XX) captured at load time.
 	// Empty for DOT graphs and for graphs constructed programmatically.

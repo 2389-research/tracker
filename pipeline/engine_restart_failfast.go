@@ -9,11 +9,13 @@ import (
 	"time"
 )
 
-// deterministicRestartLimit is K in #753: the number of consecutive loop
-// restarts allowed to repeat the same failure signature. The next identical
-// restart aborts the run instead of spending the rest of max_restarts. K=2
-// lets a loop that needs two identical fix rounds still converge on its third
-// attempt while stopping a genuinely deterministic failure after ~2 restarts.
+// deterministicRestartLimit is the default K in #753: the number of
+// consecutive loop restarts allowed to repeat the same failure signature. The
+// next identical restart aborts the run instead of spending the rest of
+// max_restarts. K=2 lets a loop that needs two identical fix rounds still
+// converge on its third attempt while stopping a genuinely deterministic
+// failure after ~2 restarts. Authors can override it per workflow or node via
+// deterministic_restart_limit (#767, see restart_limit.go).
 const deterministicRestartLimit = 2
 
 // maxFailureSignatureLen bounds the normalized failure detail stored in the
@@ -21,9 +23,9 @@ const deterministicRestartLimit = 2
 const maxFailureSignatureLen = 200
 
 // DeterministicRestartError is the typed terminal failure (#753) returned when
-// a loop restart would repeat the same failure signature
-// deterministicRestartLimit consecutive times. Hosts can detect it with
-// errors.As; Error() is the operator-facing reason.
+// a loop restart would repeat the same failure signature the resolved limit K
+// consecutive times (#767). Hosts can detect it with errors.As; Error() is the
+// operator-facing reason.
 type DeterministicRestartError struct {
 	Target    string
 	Signature string
@@ -193,16 +195,23 @@ func (e *Engine) restartFailureSignature(s *runState, restartTarget, routingNode
 // instead, so progress loops never trip the fail-fast.
 //
 // Returns a non-nil *DeterministicRestartError when the same signature has
-// already driven deterministicRestartLimit consecutive restarts; the caller
-// aborts without counting another restart.
-func (e *Engine) trackRestartFailureSignature(s *runState, restartTarget, routingNode string) *DeterministicRestartError {
+// already driven the resolved deterministic_restart_limit (#767, default
+// deterministicRestartLimit) consecutive restarts; the caller aborts without
+// counting another restart. A limit of `off` disables the fail-fast (the
+// tracker is cleared); an invalid configured value is returned as an error
+// (fail-closed) rather than silently falling back to the default.
+func (e *Engine) trackRestartFailureSignature(s *runState, restartTarget, routingNode string) error {
+	limit, err := e.restartLimitFor(restartTarget, routingNode)
+	if err != nil {
+		return err
+	}
 	sig := e.restartFailureSignature(s, restartTarget, routingNode)
-	if sig == "" {
+	if sig == "" || limit.Off {
 		s.cp.ClearRestartSignature(restartTarget)
 		return nil
 	}
 	prev := s.cp.RestartSignatureFor(restartTarget)
-	if prev.Signature == sig && prev.Count >= deterministicRestartLimit {
+	if prev.Signature == sig && prev.Count >= limit.Limit {
 		return &DeterministicRestartError{Target: restartTarget, Signature: sig, Repeated: prev.Count}
 	}
 	count := 1
@@ -235,8 +244,9 @@ func (e *Engine) handleLoopRestart(s *runState, nextTo string, traceEntry *Trace
 		return "", false, s.result(OutcomeFail), fmt.Errorf("max restarts (%d) exceeded", maxRestarts)
 	}
 
-	// Deterministic fail-fast (#753): abort before spending the rest of the
-	// budget when this restart repeats the same failure signature K times.
+	// Deterministic fail-fast (#753, overridable per #767): abort before
+	// spending the rest of the budget when this restart repeats the same
+	// failure signature K times.
 	if derr := e.trackRestartFailureSignature(s, restartTarget, traceEntry.NodeID); derr != nil {
 		return e.abortDeterministicRestart(s, traceEntry, derr)
 	}
@@ -285,10 +295,11 @@ func (e *Engine) handleLoopRestart(s *runState, nextTo string, traceEntry *Trace
 // (#762). Without them the checkpoint left the routing node completed with an
 // empty HaltedAt, so `tracker -r` skipped the failed node instead of
 // re-entering it. Preserves uncommitted WIP, hard-escalates an unrecoverable
-// preserve failure (#423), emits the typed failure, records the halt (which
-// also persists the checkpoint) and returns the OutcomeFail result with derr
-// as the run error.
-func (e *Engine) abortDeterministicRestart(s *runState, traceEntry *TraceEntry, derr *DeterministicRestartError) (string, bool, *EngineResult, error) {
+// preserve failure (#423), emits the failure, records the halt (which also
+// persists the checkpoint) and returns the OutcomeFail result with runErr as
+// the run error — the typed *DeterministicRestartError on a fail-fast abort, or
+// the fail-closed invalid-limit error (#767).
+func (e *Engine) abortDeterministicRestart(s *runState, traceEntry *TraceEntry, runErr error) (string, bool, *EngineResult, error) {
 	nodeID := traceEntry.NodeID
 	preserveErr := e.commitWIPBeforeRouting(s, nodeID, traceEntry)
 	// advanceToNextNode already appended this node's trace entry, so mirror
@@ -297,10 +308,10 @@ func (e *Engine) abortDeterministicRestart(s *runState, traceEntry *TraceEntry, 
 		s.trace.Entries[len(s.trace.Entries)-1].WIPRef = traceEntry.WIPRef
 	}
 	workPreserveFailed := e.escalateWorkPreserve(s, nodeID, preserveErr)
-	e.emitFailed(s, derr.Error(), derr)
+	e.emitFailed(s, runErr.Error(), runErr)
 	e.recordHalt(s, nodeID) // #651: resume re-enters the failed routing node
 	s.trace.EndTime = time.Now()
 	res := s.result(OutcomeFail)
 	res.WorkPreserveFailed = workPreserveFailed
-	return "", false, res, derr
+	return "", false, res, runErr
 }

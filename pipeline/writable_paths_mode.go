@@ -39,6 +39,21 @@ func ValidateWritablePathsMode(raw string) error {
 	return fmt.Errorf("invalid %s %q: must be exactly %q or %q", AttrWritablePathsMode, raw, WritablePathsModeRequire, WritablePathsModePrefer)
 }
 
+// validateWritablePathsModeAttr rejects a writable_paths_mode (#648) that is
+// not exactly one of the two modes. The key arrives from the typed IR field
+// (dippin-lang#307) or the legacy Params spill; either way this is the
+// load-time fail-closed point: a typo ("Prefer", "prefer ") can never reach
+// the jail as a not-require value. addIRNodes prefixes the error with
+// `node <id>:`.
+func validateWritablePathsModeAttr(attrs map[string]string) error {
+	for _, key := range writablePathsModeKeys(attrs) {
+		if err := ValidateWritablePathsMode(attrs[key]); err != nil {
+			return fmt.Errorf("%w (attr %q)", err, key)
+		}
+	}
+	return nil
+}
+
 // validateWritablePathsMode is the tracker-owned graph check for #648: any
 // node carrying the attr — or a parallel node carrying a per-branch
 // `branch.<n>.writable_paths_mode` override (the parallel handler copies

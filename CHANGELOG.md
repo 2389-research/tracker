@@ -13,6 +13,23 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+### Added
+
+- **Per-workflow/node override for the deterministic restart fail-fast
+  (#767).** The K=2 identical-signature restart fail-fast (#753) is now
+  overridable with `deterministic_restart_limit: off|<n>` — `off` disables it
+  so a loop that legitimately repeats an identical failure (a poll loop) keeps
+  its full `max_restarts` budget, and `<n>` sets K (the next identical failure
+  after n identical restarts aborts, error `... repeated n times`). Resolved
+  from the restart target node's attr, then the routing node's attr (where a
+  `.dip` agent `params:` block sits when the loop header is a tool node), then
+  the graph-level attr (`Graph.Attrs`: DOT/programmatic callers; dippin has no
+  typed `defaults` field yet, so a `.dip` workflow uses the node `params:`),
+  defaulting to K=2. Values are validated fail-closed
+  (`Validate` and the dippin adapter reject anything but `off` or a canonical
+  positive integer; the engine fails the run on an invalid value rather than
+  defaulting).
+
 ## [0.83.0] - 2026-12-30
 
 ### Added

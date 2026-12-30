@@ -944,10 +944,11 @@ most recent failure when the restart target itself was the failing node (a
 fix loop's `fix -> test` back edge follows a succeeding `Fix`). The signature
 is `<nodeID>: <normalized FailureReason>` (falling back to the node's
 `tool_stderr` / `tool_stdout` context updates; an opaque failure with no
-detail keeps the legacy budget). Once `deterministicRestartLimit` (2)
-consecutive restarts carry the same signature, the next identical failure
-aborts with a typed `DeterministicRestartError`
-(`deterministic failure: <signature> repeated 2 times`) and `OutcomeFail`
+detail keeps the legacy budget). Once the limit K (default
+`deterministicRestartLimit` = 2; see *Author override* below) consecutive
+restarts carry the same signature, the next identical failure aborts with a
+typed `DeterministicRestartError`
+(`deterministic failure: <signature> repeated K times`) and `OutcomeFail`
 without spending the rest of `max_restarts`. Like `terminalFailureHalt` it
 preserves uncommitted WIP (#302) and records the halt (`HaltedAt` at the failed
 routing node), so `tracker -r` re-enters that node instead of skipping it as
@@ -957,12 +958,32 @@ progress loop such as `MarkMilestoneDone -> PickNextMilestone`) clears it, so
 milestone and review-fix loops that make progress never trip the fail-fast.
 The per-target tracker (`cp.RestartSignatures`) is persisted in the checkpoint
 and reset by `resetEnclosedRestartBudgets` together with the nested restart
-budgets (#643). The limit is a fixed engine constant (`deterministicRestartLimit
-= 2`), not an author knob: a workflow whose restart loop legitimately repeats
-an identical failure (a poll loop) still has `max_restarts`; and two shapes
-keep the full legacy budget — a failure with no detail (`auto_status` prose),
-and a two-node loop whose nodes alternate failures (the signature names the
-failing node, so the count resets on every hop).
+budgets (#643).
+
+**Author override** (#767): the default limit is K=2
+(`deterministicRestartLimit`); a workflow can override it with
+`deterministic_restart_limit: off|<n>` — `off` disables the fail-fast (the
+target's signature tracker is cleared, so the loop keeps the full
+`max_restarts` budget, e.g. a poll loop), and `<n>` sets K (the next identical
+failure after n identical restarts aborts, error `... repeated n times`).
+Resolution precedence is the restart target node's attr (the loop header the
+per-target tracker is keyed by), then the routing node's attr (the back-edge
+source — a `.dip` agent `params:` block exists only on agent / parallel /
+fan-in nodes, so a tool loop header's override is authored on the node that
+loops back), then the graph-level attr, then the default K=2
+(`restartLimitFor`, `pipeline/restart_limit.go`). The graph-level attr lives on
+`Graph.Attrs` (DOT-parsed, programmatic and library callers); dippin-lang has
+no typed `defaults` field for it yet, so a `.dip` workflow sets the override on
+the restart-target (or routing) node's `params:` block. Values are validated
+fail-closed — exactly `off` or a canonical positive integer, no trim, sign,
+leading zero, or case variant: `Validate` (`validateDeterministicRestartLimit`)
+rejects a bad graph or node value, the dippin adapter rejects a bad `params:`
+value at load time (dippin has no typed field yet), and an engine handed an
+invalid value anyway fails the run with the config error instead of falling
+back to K=2. Two shapes still keep the full legacy budget — a failure with no
+detail (`auto_status` prose), and a two-node loop whose nodes alternate
+failures (the signature names the failing node, so the count resets on every
+hop).
 
 **Per-target budget** (#603): each loop target has its own restart budget
 keyed in `cp.RestartCounts[target]`, so a fix loop on milestone 1 no longer
