@@ -15,6 +15,18 @@ interleaved with harness internals.
 
 ### Added
 
+- **Run-start warning for an unpriced model under a cost ceiling (#627).** When
+  an explicit cost ceiling is configured (`--max-cost`, `Config.Budget.MaxCostCents`,
+  or a `.dip` `defaults:` `max_cost_cents`) and an agent node pins a model the
+  pricing catalog does not price, the run emits one `warning` event per distinct
+  model before any node runs (visible in the activity log, `--json` NDJSON and
+  console output). The warning names the model, says the ceiling cannot bound
+  usage priced at $0 for it, and that `--max-tokens` still bounds the run. It
+  never refuses to start. Custom-gateway providers (`openai-compat`) and
+  subscription usage labels are $0 by design and stay silent. `tracker doctor
+  <pipeline.dip>` now warns about the same unpriced model next to its
+  deprecated-model warning.
+
 - **`--profile` run-flag presets (#463).** `tracker wf.dip --profile
   interactive|overnight|ci` applies a named bundle of run flags instead of
   typing five of them. `interactive` is today's default behavior and changes

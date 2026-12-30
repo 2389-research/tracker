@@ -95,6 +95,23 @@ func IsPriced(model string) bool {
 	return ok
 }
 
+// IsPricedForProvider reports whether (provider, model) is priced, using the
+// same provider-aware rule EstimateCostForProvider applies. Two cases are $0 BY
+// DESIGN and therefore count as priced (callers must not warn about them): a
+// subscription-billed usage label (IsSubscriptionUsage) and a custom-gateway
+// provider (pricing.CustomProvider, e.g. openai-compat) whose model ids are
+// opaque to the catalog. Every other provider falls through to the model-only
+// lookup, so an unknown or empty model reports false.
+func IsPricedForProvider(provider, model string) bool {
+	if IsSubscriptionUsage(provider) {
+		return true
+	}
+	if provider != "" && pricing.CustomProvider(provider) {
+		return true
+	}
+	return IsPriced(model)
+}
+
 // IsDeprecated reports whether model is retired on its first-party provider API
 // (per dippin's ModelPrice.Deprecated) — it 404s on the first-party endpoint but
 // is still billable through a passthrough platform like Bedrock or Vertex, so it

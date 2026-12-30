@@ -22,6 +22,7 @@ func buildEngineOpts(cfg Config, graph *pipeline.Graph) []pipeline.EngineOption 
 	}
 	budget := ResolveBudgetLimits(cfg.Budget, graph)
 	warnSubscriptionCeilings(budget, graph)
+	opts = append(opts, startupWarningOpts(cfg, graph, budget)...)
 	if guard := pipeline.NewBudgetGuard(budget); guard != nil {
 		opts = append(opts, pipeline.WithBudgetGuard(guard))
 	}

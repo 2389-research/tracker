@@ -19,6 +19,22 @@ func TestIsPriced(t *testing.T) {
 	}
 }
 
+func TestIsPricedForProvider(t *testing.T) {
+	if !IsPricedForProvider("anthropic", "claude-sonnet-4-5") {
+		t.Error("IsPricedForProvider(anthropic, catalogued) = false, want true")
+	}
+	if IsPricedForProvider("anthropic", "unknown-model-xyz") {
+		t.Error("IsPricedForProvider(anthropic, unknown) = true, want false")
+	}
+	// $0 by design: custom-gateway provider and subscription usage label.
+	if !IsPricedForProvider("openai-compat", "opaque-id") {
+		t.Error("IsPricedForProvider(openai-compat, opaque) = false, want true (unpriced by design)")
+	}
+	if !IsPricedForProvider(OpenAISubscription, "opaque-id") {
+		t.Error("IsPricedForProvider(openai-subscription, opaque) = false, want true ($0 by design)")
+	}
+}
+
 func TestEstimateCostChecked_KnownModel(t *testing.T) {
 	usage := Usage{InputTokens: 1_000_000, OutputTokens: 1_000_000}
 	got, priced := EstimateCostChecked("claude-sonnet-4-5", usage)
