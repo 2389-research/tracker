@@ -104,6 +104,20 @@ interleaved with harness internals.
   unrecoverable preserve failure, like `terminalFailureHalt`), records
   `HaltedAt` at the failed routing node, and keeps the same emitFailed /
   `OutcomeFail` / `*DeterministicRestartError` result.
+- **`build_product` / superspec: a failed `go list` on the changed dirs no
+  longer reads as "no buildable package" (#758 follow-up).** In
+  `go_scope_targets`, the `go list -e ... $CHANGED_DIRS` call was piped into
+  `grep . | sort -u || true`, so a FAILING `go list` (a broken module, an
+  unreadable tree) produced empty output and was indistinguishable from a
+  genuinely empty package set — the stack was SKIPPED (`GO_SKIP`) instead of
+  falling back to `./...`. The call now captures its output in a temp file and
+  checks its exit status separately, like the later `go list ./...` deps
+  step: on failure it prints
+  `--- go list <changed dirs> failed — cannot scope changed packages; testing ./... ---`
+  and returns with `GO_TEST_TARGET=./...`; only a SUCCESSFUL empty
+  result sets `GO_SKIP=1`. The go shim now honours `set_rc go list` for the
+  package-scope query, and fixture V16 covers the fallback (exit 0, `./...`
+  argv, no skip note). Superspec's parity copy re-synced.
 
 - **`build_product` / superspec: a Go milestone with no changed `.go` files is
   no longer tested whole (#758).** The Go mirror of #726: in milestone mode

@@ -159,7 +159,8 @@ fi
 # a nested module), which used to fall back the same way. Only an UNKNOWN range (no base: not a
 # git repo, so MS_BASE is empty) tests ./... with a note; the bounded-scope
 # failures (unreadable `go list`, > GO_SCOPE_MAX packages) keep their ./...
-# fallback.
+# fallback. A `go list` that FAILS is one of those bounded-scope failures:
+# only a SUCCESSFUL `go list` with no buildable output skips (#759).
 GO_SCOPE_MAX=64
 go_scope_targets() {
   GO_TEST_TARGET="./..."
@@ -199,7 +200,14 @@ $d"
     return 0
   fi
   # shellcheck disable=SC2086  # one ./dir token per line, no globs
-  CHANGED_PKGS=$(go list -e -f '{{if not .Error}}{{.ImportPath}}{{end}}' $CHANGED_DIRS 2>/dev/null | grep . | sort -u || true)
+  PKGS_TMP=$(mktemp)
+  if ! go list -e -f '{{if not .Error}}{{.ImportPath}}{{end}}' $CHANGED_DIRS > "$PKGS_TMP" 2>/dev/null; then
+    rm -f "$PKGS_TMP"
+    echo "--- go list <changed dirs> failed — cannot scope changed packages; testing ./... ---"
+    return 0
+  fi
+  CHANGED_PKGS=$( { grep . "$PKGS_TMP" || true; } | sort -u)
+  rm -f "$PKGS_TMP"
   if [ -z "$CHANGED_PKGS" ]; then
     GO_SKIP=1
     echo "--- changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — skipping go test for this stack (no package to scope to; a whole-module run would count a prior suite) ---"
