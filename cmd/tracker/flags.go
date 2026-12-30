@@ -164,6 +164,7 @@ func parseRunFlags(args []string, cfg runConfig) (runConfig, error) {
 		return cfg, errUsage
 	}
 	cfg.pipelineFile = positional[0]
+	applyProfileOverlay(&cfg, visitedFlags(fs))
 
 	if err := validateRunConfig(cfg); err != nil {
 		return cfg, err
@@ -176,31 +177,37 @@ func parseRunFlags(args []string, cfg runConfig) (runConfig, error) {
 }
 
 // validateRunConfig runs the run-mode flag validators in order, returning the
-// first error. Extracted from parseRunFlags to keep its complexity bounded.
+// first error. Extracted from parseRunFlags, and driven off runFlagValidators so
+// the dispatcher's own complexity stays flat as validators are added.
 func validateRunConfig(cfg runConfig) error {
-	if err := validateBackend(cfg.backend); err != nil {
-		return err
+	for _, validate := range runFlagValidators {
+		if err := validate(cfg); err != nil {
+			return err
+		}
 	}
-	if err := validateBudgetLimits(cfg); err != nil {
-		return err
-	}
-	if err := validateGateFlags(cfg); err != nil {
-		return err
-	}
-	if err := validateToolSafetyFlags(cfg); err != nil {
-		return err
-	}
-	if err := validateGitFlag(cfg); err != nil {
-		return err
-	}
-	if err := validateResumeFlags(cfg); err != nil {
-		return err
-	}
-	if err := validateEnvFilesFlag(cfg.envFiles); err != nil {
-		return err
-	}
-	return validateGatewayKind(cfg.gatewayKind)
+	return nil
 }
+
+// runFlagValidators is the ordered list of run-mode flag validators (first
+// error wins). Each entry names the flags it guards.
+var runFlagValidators = []func(runConfig) error{
+	validateBackendFlag,     // --backend
+	validateBudgetLimits,    // --max-tokens / --max-cost / --max-wall-time
+	validateGateFlags,       // --autopilot-model / --gates / webhook
+	validateToolSafetyFlags, // --max-output-limit
+	validateGitFlag,         // --git
+	validateResumeFlags,     // --from / --resume-no-rewind
+	validateEnvFilesRunFlag, // --env-files
+	validateProfileRunFlag,  // --profile
+	validateGatewayKindFlag, // --gateway-kind
+}
+
+// Adapters for the string-valued run flags whose validators take a plain string
+// (shared with other subcommands).
+func validateBackendFlag(cfg runConfig) error     { return validateBackend(cfg.backend) }
+func validateEnvFilesRunFlag(cfg runConfig) error { return validateEnvFilesFlag(cfg.envFiles) }
+func validateProfileRunFlag(cfg runConfig) error  { return validateProfileFlag(cfg.profile) }
+func validateGatewayKindFlag(cfg runConfig) error { return validateGatewayKind(cfg.gatewayKind) }
 
 // validateResumeFlags rejects the resume-only flags (#651) on a fresh run, so
 // a `--from Setup` typed without `-r` fails at parse time instead of silently
@@ -305,6 +312,7 @@ func newRunFlagSet(progName string, cfg *runConfig) *flag.FlagSet {
 	fs.StringVar(&cfg.resumeID, "resume", "", "Resume a previous run by ID (e.g. 13041bbb0a38)")
 	fs.StringVar(&cfg.resumeFrom, "from", "", "With -r: re-enter the run at this node, re-running it and everything downstream (must be a node the run reached)")
 	fs.BoolVar(&cfg.resumeExact, "resume-no-rewind", false, "With -r: resume exactly at the checkpoint's current node instead of rewinding to the node whose failure routed the run into a fail-closed terminal")
+	fs.StringVar(&cfg.profile, "profile", "", "Preset bundle of run flags: interactive (default), overnight, or ci — an explicit flag always wins")
 	fs.BoolVar(&cfg.noTUI, "no-tui", false, "Disable TUI dashboard; use plain console output")
 	fs.BoolVar(&cfg.verbose, "verbose", false, "Show raw provider stream events and extra LLM trace detail")
 	fs.BoolVar(&cfg.jsonOut, "json", false, "Stream events as newline-delimited JSON to stdout")
