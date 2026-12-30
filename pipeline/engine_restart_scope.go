@@ -259,15 +259,18 @@ func (e *Engine) loopScopes() *restartScopes {
 // its own inner set.
 //
 // Emits EventRestartBudgetReset per target that actually had restarts on the
-// books or a latched fallback, carrying the previous count, the header that
-// triggered the reset, and whether the latch was cleared, so `tracker
-// diagnose` / audit can show "milestone loop advanced; TestMilestone budget
-// reset".
+// books, a latched fallback, or a deterministic-failure signature (#753),
+// carrying the previous count, the header that triggered the reset, and
+// whether the latch was cleared, so `tracker diagnose` / audit can show
+// "milestone loop advanced; TestMilestone budget reset".
 func (e *Engine) resetEnclosedRestartBudgets(s *runState, header string, maxRestarts int) {
 	for _, target := range e.loopScopes().innerNodes(header) {
 		previous := s.cp.ResetRestartCount(target)
 		latchCleared := s.cp.ClearFallbackTaken(target)
-		if previous == 0 && !latchCleared {
+		// The deterministic-failure tracker is iteration state too (#753): a
+		// fresh enclosing iteration starts with a clean signature count.
+		sigCleared := s.cp.ClearRestartSignature(target)
+		if previous == 0 && !latchCleared && !sigCleared {
 			continue
 		}
 		msg := fmt.Sprintf("loop %q advanced: restart budget for nested target %q reset (was %d/%d)",

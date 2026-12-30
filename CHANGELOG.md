@@ -81,6 +81,18 @@ interleaved with harness internals.
   `handlers.GateInfoFrom(ctx)` gives an interviewer the gate's identity, full
   prompt and scope on every `Ask*Context` call.
 
+- **Deterministic restart fail-fast (#753).** A loop that keeps failing with
+  the same failure signature no longer burns the whole `max_restarts` budget:
+  after 2 consecutive identical restarts the engine aborts with a typed
+  `DeterministicRestartError` (`deterministic failure: <signature> repeated 2
+  times`) and `OutcomeFail`, well under `max_restarts`. The signature is the
+  failing node plus its normalized `FailureReason` (falling back to its
+  `tool_stderr` / `tool_stdout` context updates); loops whose failure changes
+  on each attempt — or success-driven progress loops such as milestone
+  advances — keep the full budget. Signature state persists in the checkpoint
+  (`restart_signatures`, `last_failure`) and resets with the per-target budget
+  when an enclosing loop advances (#643).
+
 ### Fixed
 
 - **`build_product` / superspec: a Go milestone with no changed `.go` files is

@@ -561,6 +561,7 @@ func (e *Engine) applyOutcome(s *runState, currentNodeID string, outcome *Outcom
 	// pctx based on the outcome, so the snapshot here is a stable record of
 	// what the handler returned for downstream edge handling.
 	s.lastOutcome = *outcome
+	e.recordRestartFailure(s, currentNodeID, outcome)
 
 	mergeOutcomeContext(s.pctx, outcome)
 
@@ -915,65 +916,4 @@ func (e *Engine) handleExitNode(s *runState, currentNodeID string, outcomeStatus
 	}
 	e.budgetGuard.NotifyProgress()
 	return true, "", nil
-}
-
-// handleLoopRestart processes a loop-back to an already-completed node.
-// Returns (nextNodeID, shouldContinue, result, error).
-func (e *Engine) handleLoopRestart(s *runState, nextTo string, traceEntry *TraceEntry) (string, bool, *EngineResult, error) {
-	maxRestarts := e.maxRestartsAllowed()
-
-	// Resolve the restart target BEFORE the budget check so the max_restarts
-	// ceiling is enforced PER target (#603): a fix loop on one milestone must
-	// not drain the restart budget a later, unrelated loop needs.
-	restartTarget := nextTo
-	if rt, ok := e.graph.Attrs["restart_target"]; ok && rt != "" {
-		if _, exists := e.graph.Nodes[rt]; exists {
-			restartTarget = rt
-		}
-	}
-
-	if s.cp.RestartCountFor(restartTarget) >= maxRestarts {
-		e.emitFailed(s, fmt.Sprintf("max restarts (%d) exceeded", maxRestarts), nil)
-		e.saveCheckpoint(s.cp, s.pctx, s.runID)
-		s.trace.EndTime = time.Now()
-		return "", false, s.result(OutcomeFail), fmt.Errorf("max restarts (%d) exceeded", maxRestarts)
-	}
-
-	// targetRestarts is this loop's own attempt count (the meaningful "N/max"
-	// for the diagnostics below); s.cp.RestartCount stays the run-wide aggregate.
-	targetRestarts := s.cp.IncrementRestart(restartTarget)
-
-	e.emit(PipelineEvent{
-		Type:      EventLoopRestart,
-		Timestamp: time.Now(),
-		RunID:     s.runID,
-		NodeID:    restartTarget,
-		Message:   fmt.Sprintf("loop detected, restarting from %q (restart %d/%d)", restartTarget, targetRestarts, maxRestarts),
-	})
-
-	// A restart of this header begins a new iteration of its loop: every
-	// restart target nested inside it gets a fresh budget (#643).
-	e.resetEnclosedRestartBudgets(s, restartTarget, maxRestarts)
-
-	clearedNodes := append([]string{restartTarget}, downstreamNodes(e.graph, restartTarget)...)
-
-	e.emit(PipelineEvent{
-		Type:      EventDecisionRestart,
-		Timestamp: time.Now(),
-		RunID:     s.runID,
-		NodeID:    restartTarget,
-		Message:   fmt.Sprintf("restart %d: clearing %d nodes from %q", targetRestarts, len(clearedNodes), restartTarget),
-		Decision: &DecisionDetail{
-			RestartCount:    targetRestarts,
-			ClearedNodes:    clearedNodes,
-			ContextSnapshot: e.routingContextSnapshot(s.pctx),
-		},
-	})
-
-	e.clearDownstream(restartTarget, s.cp)
-	e.clearDownstreamRetryCounts(restartTarget, s.cp)
-
-	s.cp.CurrentNode = restartTarget
-	e.saveCheckpoint(s.cp, s.pctx, s.runID)
-	return restartTarget, true, nil, nil
 }

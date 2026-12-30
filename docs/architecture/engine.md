@@ -936,6 +936,30 @@ The budget is controlled by graph attr `max_restarts` (default 5) and is
 enforced **per resolved restart target** (#603). Hitting the ceiling for a
 given target fails the pipeline with `max restarts (N) exceeded`.
 
+**Deterministic restart fail-fast** (#753): `handleLoopRestart`
+(`pipeline/engine_restart_failfast.go`) also records the failure signature of
+each restart — the routing node's own failure when it failed, or the recorded
+most recent failure when the restart target itself was the failing node (a
+fix loop's `fix -> test` back edge follows a succeeding `Fix`). The signature
+is `<nodeID>: <normalized FailureReason>` (falling back to the node's
+`tool_stderr` / `tool_stdout` context updates; an opaque failure with no
+detail keeps the legacy budget). Once `deterministicRestartLimit` (2)
+consecutive restarts carry the same signature, the next identical failure
+aborts with a typed `DeterministicRestartError`
+(`deterministic failure: <signature> repeated 2 times`) and `OutcomeFail`
+without spending the rest of `max_restarts`. A different signature resets the
+consecutive count; a restart with no failure signature (a success-driven
+progress loop such as `MarkMilestoneDone -> PickNextMilestone`) clears it, so
+milestone and review-fix loops that make progress never trip the fail-fast.
+The per-target tracker (`cp.RestartSignatures`) is persisted in the checkpoint
+and reset by `resetEnclosedRestartBudgets` together with the nested restart
+budgets (#643). The limit is a fixed engine constant (`deterministicRestartLimit
+= 2`), not an author knob: a workflow whose restart loop legitimately repeats
+an identical failure (a poll loop) still has `max_restarts`; and two shapes
+keep the full legacy budget — a failure with no detail (`auto_status` prose),
+and a two-node loop whose nodes alternate failures (the signature names the
+failing node, so the count resets on every hop).
+
 **Per-target budget** (#603): each loop target has its own restart budget
 keyed in `cp.RestartCounts[target]`, so a fix loop on milestone 1 no longer
 drains the restart budget milestone 10 needs. `cp.RestartCount` is retained as
