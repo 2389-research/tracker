@@ -63,6 +63,17 @@ func ensureRunDir(pctx *PipelineContext) error {
 	return nil
 }
 
+// initialRunID returns the run id this engine starts with: the inherited parent
+// run id for a subgraph child engine (#718), otherwise a freshly minted id. A
+// child's events must correlate with the parent run, so its runState.runID
+// matches the inherited identity rather than minting a fresh one.
+func (e *Engine) initialRunID() string {
+	if e.inheritedRunID != "" {
+		return e.inheritedRunID
+	}
+	return generateRunID()
+}
+
 // generateRunID creates a random 6-byte hex run identifier.
 func generateRunID() string {
 	b := make([]byte, 6)

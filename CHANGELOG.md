@@ -78,6 +78,15 @@ interleaved with harness internals.
   0.161.1) still deployed. On Hugo 0.162+, the explicit allowlist denies
   `text/org`. Hugo 0.161.1 does not define `security.allowContent`, so the key
   has no effect there.
+- **Subgraph events now carry the parent run's run id (#718).** A subgraph
+  child engine inherited the parent's identity in its context (#657) but still
+  minted a fresh `runState.runID`, so every event emitted from a node inside a
+  subgraph carried a different `run_id` than the parent's nodes. Anything that
+  groups or filters a run's events by `run_id` — the NDJSON log included —
+  missed all subgraph events. The child engine now starts from the inherited
+  run id (`initialRunID`), so its events, trace, and result correlate with the
+  parent run.
+
 
 - **`run.json` no longer counts a subgraph agent's tokens twice (#717).** An
   agent nested in a `subgraph` / `manager_loop` child reported the same work

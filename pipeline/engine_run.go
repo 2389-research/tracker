@@ -304,7 +304,7 @@ func (e *Engine) deriveCheckpointPaths(runID string) {
 
 // initRunState initializes all per-run state: context, checkpoint, trace, and stylesheet.
 func (e *Engine) initRunState(ctx context.Context) (*runState, error) {
-	runID := generateRunID()
+	runID := e.initialRunID()
 
 	e.deriveCheckpointPaths(runID)
 
