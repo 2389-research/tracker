@@ -925,6 +925,22 @@ if command -v go >/dev/null 2>&1; then
   check "R3 nested module runs itself"      "yes" "$(vhas '=== stack: go in nested ===')"
   RG rev-parse HEAD > "$RW/.ai/build/milestone-start-sha"
 
+  # R3b. #758 review: when EVERY changed .go dir is dropped (only testdata/
+  #      changed), go list must not be called with zero args (which means
+  #      "the package in the current directory") — a root package's prior
+  #      suite must not run, and the stack still skips.
+  printf 'package fx\n' > "$RW/root.go"
+  printf 'package fx\n\nimport "testing"\n\nfunc TestPrior(t *testing.T) {}\n' > "$RW/root_test.go"
+  RG add -A; RG commit -q -m rootpkg
+  RG rev-parse HEAD > "$RW/.ai/build/milestone-start-sha"
+  printf 'package testdata\n' > "$RW/testdata/u.go"
+  RG add -A; RG commit -q -m onlytestdata
+  rverify
+  check "R3b only-testdata: NOT-YET-VERIFIABLE" "3" "$VRC"
+  check "R3b only-testdata: skip note"      "yes" "$(vhas 'skipping go test for this stack')"
+  check "R3b only-testdata: prior suite not run" "no" "$(grep -qxF TestPrior "$RW/.ai/build/executed-tests.txt" && echo yes || echo no)"
+  check "R3b only-testdata: prior test not run"  "no" "$(vhas 'TestPrior')"
+
   # R4. #640 D7 anchoring with the real -skip: `TestC` must skip TestC but
   #     NOT TestCX; `TestS/sub` skips only that subtest.
   printf 'package c\n\nimport "testing"\n\nfunc TestC(t *testing.T) { t.Fatal("must be skipped") }\nfunc TestCX(t *testing.T) { t.Log("CX ran") }\nfunc TestS(t *testing.T) {\n\tt.Run("sub", func(t *testing.T) { t.Fatal("sub must be skipped") })\n\tt.Run("other", func(t *testing.T) { t.Log("other ran") })\n}\n' > "$RW/c/c_test.go"

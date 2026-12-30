@@ -154,9 +154,9 @@ fi
 # falls back to ./... . A milestone that touched no .go file (docs, config,
 # another stack) used to run the whole module suite and count the PRIOR
 # milestone's passing tests as this milestone's oracle (a test-less
-# milestone greened) — and so did a milestone whose changed .go files were
-# in no buildable package (testdata/, build-tag-excluded, nested module),
-# which used to fall back the same way. Only an UNKNOWN range (no base: not a
+# milestone greened) — and so did a milestone whose changed .go files
+# resolved to no package (testdata/, a single-file build-tag-excluded package,
+# a nested module), which used to fall back the same way. Only an UNKNOWN range (no base: not a
 # git repo, so MS_BASE is empty) tests ./... with a note; the bounded-scope
 # failures (unreadable `go list`, > GO_SCOPE_MAX packages) keep their ./...
 # fallback.
@@ -189,6 +189,15 @@ $d"
   done
   IFS=$OLD_IFS
   CHANGED_DIRS=$(printf '%s\n' "$CHANGED_DIRS" | grep . | sort -u)
+  # Every changed .go file sat in a dropped dir (testdata/, _*/, .*/): there
+  # is no package to scope to. Skip BEFORE go list — a zero-argument go list
+  # means "the package in the current directory", which would run the root
+  # package's prior suite (review on #758).
+  if [ -z "$CHANGED_DIRS" ]; then
+    GO_SKIP=1
+    echo "--- changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — skipping go test for this stack (no package to scope to; a whole-module run would count a prior suite) ---"
+    return 0
+  fi
   # shellcheck disable=SC2086  # one ./dir token per line, no globs
   CHANGED_PKGS=$(go list -e -f '{{if not .Error}}{{.ImportPath}}{{end}}' $CHANGED_DIRS 2>/dev/null | grep . | sort -u || true)
   if [ -z "$CHANGED_PKGS" ]; then

@@ -79,16 +79,20 @@ interleaved with harness internals.
   milestone's passing tests as its positive executed count — a test-less
   milestone greened on it. With a known milestone range an empty Go scope now
   SKIPS the stack (`GO_SKIP`: no `go test`, no manifest names), and so does a
-  milestone whose changed `.go` files are in no buildable package
-  (`testdata/`, build-tag-excluded, nested module); the `./...` fallback
-  applies only when the milestone range is unknown (no base — not a git
-  repo), plus the existing bounded-scope failures (unreadable `go list`, more
-  than `GO_SCOPE_MAX` packages). The deny-by-default verdict then holds: a
-  milestone that authored no test is `NOT-YET-VERIFIABLE` (exit 3), not
-  green. Fixture suite V16 (`lib/verify_test.sh`): a docs-only milestone and a
+  milestone whose changed `.go` files resolve to no package (`testdata/`, a
+  single-file build-tag-excluded package, a nested module), including when
+  every changed file sat in a dropped dir (no package in scope at all). The
+  `./...` fallback applies only when the milestone range is unknown (no base —
+  not a git repo), plus the existing bounded-scope failures (unreadable
+  `go list`, more than `GO_SCOPE_MAX` packages). A milestone whose Go scope
+  contains no package to test is then `NOT-YET-VERIFIABLE` (exit 3), not
+  green (a changed package that already has tests still scopes to it).
+  Fixture suite V16 (`lib/verify_test.sh`): a docs-only milestone and a
   non-package `.go` change both skip (no `go test`, prior suite out of the
   manifest, exit 3), a green control counts a changed package's own test, a
-  non-git tree still falls back to `./...`; V2/V8 fixtures given a changed
+  non-git tree still falls back to `./...`; R3b (real `go`) pins a
+  testdata-only change with a root package still skipping (no zero-arg
+  `go list`); V2/V8 fixtures given a changed
   `.go` file so the Go stack still runs in scope, R3 updated (non-package
   change → skip), TestMilestone's Go fixture given a changed `.go` file.
   Superspec's parity copy re-synced.
