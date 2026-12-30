@@ -39,6 +39,11 @@ func TestDiagnose_DeterministicRestart(t *testing.T) {
 			t.Errorf("suggestion should mention %q, got: %q", want, s.Message)
 		}
 	}
+	for _, other := range r.Suggestions {
+		if other.Kind == SuggestionRetryPattern && other.NodeID == "check" {
+			t.Errorf("generic retry_pattern advice should not compete with the deterministic-restart suggestion: %+v", other)
+		}
+	}
 }
 
 func TestParseDeterministicRestartLog(t *testing.T) {
@@ -50,6 +55,11 @@ func TestParseDeterministicRestartLog(t *testing.T) {
 	}
 	if dr.FailingNode != "check" || dr.Repeated != 2 || dr.Signature != "check: flaky repeated 5 times" {
 		t.Errorf("parsed = %+v", dr)
+	}
+	// A subgraph wrapper prefixes the child's terminal error with "... execution
+	// failed: "; the pattern tolerates that prefix (P2 from the #773 review).
+	if dr, ok := parseDeterministicRestartLog(`subgraph "foo" execution failed: deterministic failure: check: red repeated 2 times`); !ok || dr.FailingNode != "check" || dr.Repeated != 2 {
+		t.Errorf("wrapped parse = %+v ok=%v, want check/2", dr, ok)
 	}
 	if _, ok := parseDeterministicRestartLog("max restarts (5) exceeded"); ok {
 		t.Error("unrelated terminal error must not parse as deterministic restart")

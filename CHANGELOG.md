@@ -52,6 +52,7 @@ interleaved with harness internals.
   full `max_restarts` budget. The count now compares the normalized failure
   detail across nodes (`RestartSignatureState.Detail`); a changed detail and a
   failure with no detail still keep the full budget.
+
 ## [0.83.0] - 2026-12-30
 
 ### Added

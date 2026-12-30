@@ -29,10 +29,12 @@ type RestartBudgetReset struct {
 }
 
 // deterministicRestartLogPattern matches DeterministicRestartError.Error():
-// "deterministic failure: <signature> repeated <K> times". The greedy signature
-// group keeps a failure detail that itself ends in "repeated N times" intact;
-// the trailing count is the engine's.
-var deterministicRestartLogPattern = regexp.MustCompile(`^deterministic failure: (.+) repeated (\d+) times$`)
+// "deterministic failure: <signature> repeated <K> times", optionally preceded
+// by a wrapper prefix such as `subgraph "x" execution failed: ` (a child
+// engine's terminal error is wrapped when it crosses a subgraph boundary). The
+// greedy signature group keeps a failure detail that itself ends in "repeated N
+// times" intact; the trailing count is the engine's.
+var deterministicRestartLogPattern = regexp.MustCompile(`(?:^|: )deterministic failure: (.+) repeated (\d+) times$`)
 
 // deterministicRestartObservation is the deterministic restart fail-fast
 // (#753) recovered from the run's terminal `pipeline_failed` activity-log

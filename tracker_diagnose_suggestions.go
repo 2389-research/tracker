@@ -14,6 +14,7 @@ import (
 func buildSuggestions(failures []NodeFailure, halt *BudgetHalt, anomalies runtimeAnomalies) []Suggestion {
 	var out []Suggestion
 	out = append(out, failureSuggestions(failures)...)
+	out = dropDeterministicRetryPatterns(out, anomalies)
 	out = append(out, budgetSuggestion(halt)...)
 	out = append(out, injectionSuggestion(anomalies)...)
 	out = append(out, truncationFallthroughSuggestions(anomalies)...)
