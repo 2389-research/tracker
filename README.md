@@ -4,6 +4,8 @@ Pipeline orchestration engine for multi-agent LLM workflows. Define pipelines in
 
 Built by [2389.ai](https://2389.ai). **[Docs, walkthroughs & the TUI in action →](https://2389-research.github.io/tracker/)**
 
+![Tracker's terminal dashboard: a pipeline panel with status lamps, a streaming per-node activity log of agent tool calls, and a token meter, while a review pipeline runs](site/static/tui.gif)
+
 ## Quick Start
 
 **Install** — Homebrew (macOS/Linux) or `go install`:

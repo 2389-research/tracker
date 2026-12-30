@@ -34,6 +34,11 @@ jsonld:
       to wire up, no surprise bill.
     </p>
 
+    <figure class="hero-shot">
+      <img src="{{ "tui.gif" | relURL }}" width="1200" height="720" loading="eager"
+           alt="Tracker's terminal dashboard: a pipeline panel with status lamps, a streaming per-node activity log of agent tool calls, and a token meter, while a review pipeline runs">
+    </figure>
+
     <ul class="hero-bullets">
       <li><strong>Halt at $5, not $500.</strong> Hard caps on cost, tokens, and wall-time (<code>--max-cost 500 --max-tokens 100000 --max-wall-time 30m</code>). The engine checks between every step and stops with a snapshot on breach.</li>
       <li><strong>Know exactly what happened.</strong> Every decision, token, and tool call lands in a git-committed, tamper-evident <code>activity.jsonl</code>. <code>tracker diagnose</code> reads it back and tells you which node burned the budget or broke.</li>
