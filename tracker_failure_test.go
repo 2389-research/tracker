@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/2389-research/tracker/llm"
+	"github.com/2389-research/tracker/pipeline"
 )
 
 // wrapLikeEngine mirrors the real chain: the handler wraps the provider error
@@ -100,5 +101,36 @@ func TestClassifyFailure_Breaches(t *testing.T) {
 	np := ClassifyFailure(wrapLikeEngine(fmt.Errorf("no-progress detected (3 consecutive turns with no tool calls)")))
 	if np.Kind != "no_progress" || !strings.Contains(np.NextSteps, "no_progress_turns") {
 		t.Errorf("no-progress classification: %+v", np)
+	}
+}
+
+func TestClassifyFailure_DeterministicRestart(t *testing.T) {
+	derr := &pipeline.DeterministicRestartError{
+		Target:    "a",
+		Signature: "check: exit 1: tests red",
+		Repeated:  2,
+	}
+	fc := ClassifyFailure(fmt.Errorf("pipeline execution: %w", wrapLikeEngine(derr)))
+	if fc.Kind != "deterministic_restart" {
+		t.Fatalf("kind = %q, want deterministic_restart", fc.Kind)
+	}
+	blob := fc.Title + "\n" + fc.Detail + "\n" + fc.NextSteps
+	for _, want := range []string{"check: exit 1: tests red", `target "a"`, "repeated 2 times", "max_restarts", "tracker -r"} {
+		if !strings.Contains(blob, want) {
+			t.Errorf("classification missing %q:\n%s", want, blob)
+		}
+	}
+}
+
+func TestClassifyFailure_DeterministicRestartOutranksBillingText(t *testing.T) {
+	// A repeated tool failure whose detail quotes a quota message is still a
+	// deterministic restart abort, not a provider billing stop.
+	derr := &pipeline.DeterministicRestartError{
+		Target:    "a",
+		Signature: "check: insufficient quota from test fixture",
+		Repeated:  2,
+	}
+	if fc := ClassifyFailure(derr); fc.Kind != "deterministic_restart" {
+		t.Errorf("kind = %q, want deterministic_restart over billing text match", fc.Kind)
 	}
 }

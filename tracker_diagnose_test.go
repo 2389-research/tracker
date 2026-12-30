@@ -12,6 +12,60 @@ import (
 	"github.com/2389-research/tracker/pipeline"
 )
 
+// TestDiagnose_DeterministicRestart pins the SuggestionDeterministicRestart
+// emission (#769): a run whose terminal pipeline_failed line is the
+// deterministic restart fail-fast names the repeated signature and the failing
+// node and points at the fix, not at the restart budget.
+func TestDiagnose_DeterministicRestart(t *testing.T) {
+	r, err := Diagnose(context.Background(), "testdata/runs/deterministic_restart")
+	if err != nil {
+		t.Fatalf("Diagnose: %v", err)
+	}
+	var got []Suggestion
+	for _, s := range r.Suggestions {
+		if s.Kind == SuggestionDeterministicRestart {
+			got = append(got, s)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %d deterministic-restart suggestions, want 1: %+v", len(got), r.Suggestions)
+	}
+	s := got[0]
+	if s.NodeID != "check" {
+		t.Errorf("NodeID = %q, want check", s.NodeID)
+	}
+	for _, want := range []string{"check: exit 1: tests red", "2 times", "deterministic restart fail-fast", "max_restarts", "tracker -r"} {
+		if !strings.Contains(s.Message, want) {
+			t.Errorf("suggestion should mention %q, got: %q", want, s.Message)
+		}
+	}
+	for _, other := range r.Suggestions {
+		if other.Kind == SuggestionRetryPattern && other.NodeID == "check" {
+			t.Errorf("generic retry_pattern advice should not compete with the deterministic-restart suggestion: %+v", other)
+		}
+	}
+}
+
+func TestParseDeterministicRestartLog(t *testing.T) {
+	// Greedy signature capture: a detail ending in "repeated N times" keeps the
+	// engine's trailing count as the repeat count.
+	dr, ok := parseDeterministicRestartLog("deterministic failure: check: flaky repeated 5 times repeated 2 times")
+	if !ok {
+		t.Fatal("expected parse to succeed")
+	}
+	if dr.FailingNode != "check" || dr.Repeated != 2 || dr.Signature != "check: flaky repeated 5 times" {
+		t.Errorf("parsed = %+v", dr)
+	}
+	// A subgraph wrapper prefixes the child's terminal error with "... execution
+	// failed: "; the pattern tolerates that prefix (P2 from the #773 review).
+	if dr, ok := parseDeterministicRestartLog(`subgraph "foo" execution failed: deterministic failure: check: red repeated 2 times`); !ok || dr.FailingNode != "check" || dr.Repeated != 2 {
+		t.Errorf("wrapped parse = %+v ok=%v, want check/2", dr, ok)
+	}
+	if _, ok := parseDeterministicRestartLog("max restarts (5) exceeded"); ok {
+		t.Error("unrelated terminal error must not parse as deterministic restart")
+	}
+}
+
 func TestDiagnose_CleanRun(t *testing.T) {
 	r, err := Diagnose(context.Background(), "testdata/runs/ok")
 	if err != nil {

@@ -964,7 +964,14 @@ The per-target tracker (`cp.RestartSignatures`) stores the signature, the
 detail, and the count; it is persisted in the checkpoint and reset by
 `resetEnclosedRestartBudgets` together with the nested restart budgets (#643).
 A pre-#768 checkpoint has no stored detail, and the count falls back to the
-detail parsed from its `<nodeID>: <detail>` signature.
+detail parsed from its `<nodeID>: <detail>` signature. The abort is its own
+failure cause: `ClassifyFailure` (`tracker_failure.go`) returns
+`Kind: "deterministic_restart"` for a `*DeterministicRestartError` (ahead of
+the billing text scan), leading with the loop target, repeated signature, and
+the fix rather than `max_restarts`; `tracker diagnose` recovers the same
+signature from the terminal `pipeline_failed` line's `deterministic failure:
+<signature> repeated <K> times` text and raises a `deterministic_restart`
+suggestion naming the failing node (#769).
 
 **Author override** (#767): the default limit is K=2
 (`deterministicRestartLimit`); a workflow can override it with

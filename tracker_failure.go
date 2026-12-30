@@ -4,9 +4,11 @@ package tracker
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/2389-research/tracker/llm"
+	"github.com/2389-research/tracker/pipeline"
 )
 
 // FailureCause is a human-first explanation of why a run failed: an icon + title
@@ -14,7 +16,7 @@ import (
 // Title first and keep node/stage context secondary — the opposite of the raw
 // "handler error at node X" wrapper.
 type FailureCause struct {
-	Kind      string // "billing" | "auth" | "rate_limit" | "context_length" | "network" | "timeout" | "config" | "content_filter" | "generic"
+	Kind      string // "billing" | "auth" | "rate_limit" | "context_length" | "network" | "timeout" | "config" | "content_filter" | "deterministic_restart" | "turn_limit" | "no_progress" | "generic"
 	Icon      string
 	Title     string // the headline — the most important, actionable thing
 	Detail    string // the underlying cause (e.g. the provider message), may be ""
@@ -28,6 +30,13 @@ type FailureCause struct {
 func ClassifyFailure(err error) FailureCause {
 	if err == nil {
 		return FailureCause{}
+	}
+	// The engine's deterministic restart fail-fast (#753) is its own terminal
+	// cause: the loop repeated an identical failure, so extra restarts cannot
+	// converge. Checked first — a typed abort outranks the text-based billing
+	// scan, which could otherwise match a failure detail quoting a quota message.
+	if fc, ok := classifyDeterministicRestart(err); ok {
+		return fc
 	}
 	// Billing/quota exhaustion — reuse the account-attributed help (provider, env
 	// var, masked key, billing URL). Checked first: it's the highest-signal,
@@ -120,6 +129,25 @@ func classifyRequestError(err error) (FailureCause, bool) {
 			NextSteps: "The provider refused the request content — adjust the prompt for the failing node."}, true
 	}
 	return FailureCause{}, false
+}
+
+// classifyDeterministicRestart matches the engine's deterministic restart
+// fail-fast terminal error (#753/#769): the failure signature repeated K
+// consecutive restarts and the engine aborted before spending max_restarts.
+// The remediation names the signature (failing node + reason) and points at
+// the fix, because raising the restart budget cannot converge.
+func classifyDeterministicRestart(err error) (FailureCause, bool) {
+	var derr *pipeline.DeterministicRestartError
+	if !errors.As(err, &derr) {
+		return FailureCause{}, false
+	}
+	return FailureCause{
+		Kind: "deterministic_restart", Icon: "🔁",
+		Title: "Loop aborted — the same failure kept repeating",
+		Detail: fmt.Sprintf("loop target %q kept failing with the same signature: %s (repeated %d times)",
+			derr.Target, derr.Signature, derr.Repeated),
+		NextSteps: "Extra restarts cannot converge on a repeated failure, so raising max_restarts will not help. Fix the failing node named in the signature (its tool command, prompt, or input), then re-run or resume with `tracker -r`; `tracker diagnose` shows the node's captured output.",
+	}, true
 }
 
 // classifyBreach matches the engine's turn-limit / no-progress breach messages —
