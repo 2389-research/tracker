@@ -231,6 +231,9 @@ func TestHumanHandler_FreeformWritesPerNodeResponse(t *testing.T) {
 	if outcome.ContextUpdates[perNodeKey] != "user input here" {
 		t.Errorf("%s = %q, want %q", perNodeKey, outcome.ContextUpdates[perNodeKey], "user input here")
 	}
+	if !outcome.FreeformReply {
+		t.Error("a mode: freeform reply must mark the outcome as a freeform reply (#721)")
+	}
 }
 
 func TestHumanHandlerFreeformIncludesLastResponse(t *testing.T) {
@@ -532,8 +535,8 @@ func TestHumanHandler_InterviewMode_ZeroQuestions(t *testing.T) {
 	if outcome.Status != pipeline.OutcomeSuccess {
 		t.Errorf("expected success, got %q", outcome.Status)
 	}
-	if !outcome.FreeformFallback {
-		t.Error("expected zero-question interview fallback to mark the outcome as freeform fallback")
+	if !outcome.FreeformReply {
+		t.Error("expected zero-question interview fallback to mark the outcome as a freeform reply")
 	}
 	// Falls back to freeform — human_response should be set (auto-approved)
 	resp, ok := outcome.ContextUpdates[pipeline.ContextKeyHumanResponse]

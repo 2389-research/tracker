@@ -24,7 +24,6 @@ func (h *HumanHandler) executeInterviewFallback(ctx context.Context, node *pipel
 	if err != nil {
 		return outcome, err
 	}
-	outcome.FreeformFallback = true
 	// Also persist the freeform response under answers_key so downstream
 	// nodes that read the interview answers can find it.
 	if outcome.ContextUpdates != nil {

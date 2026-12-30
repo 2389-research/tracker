@@ -24,8 +24,28 @@ func (e *Engine) selectEdgeFailed(s *runState, nodeID string, traceEntry *TraceE
 	if lr := e.unmatchedFailureCascade(s, nodeID, traceEntry, err); lr != nil {
 		return *lr
 	}
+	if lr := e.unmatchedFreeformHalt(s, nodeID, traceEntry, err); lr != nil {
+		return *lr
+	}
 	s.trace.AddEntry(*traceEntry)
 	return loopResult{action: loopReturn, err: fmt.Errorf("select edge from %q: %w", nodeID, err)}
+}
+
+// unmatchedFreeformHalt finalizes a labeled human gate whose freeform reply
+// matched no edge label and had no unconditional `other` edge to take (#721).
+// The gate's outcome is still `success`, so the failure cascade declines it;
+// without this tail the loop returned a nil result and lost the trace, usage,
+// WIP preserve and the recorded halt the resume hint needs. It takes the same
+// terminal-failure tail as a dead-ended failed node and keeps the routing
+// error as the run error.
+func (e *Engine) unmatchedFreeformHalt(s *runState, nodeID string, traceEntry *TraceEntry, selErr error) *loopResult {
+	var nm *noMatchingEdgesError
+	if !errors.As(selErr, &nm) || !nm.unmatchedFreeform {
+		return nil
+	}
+	preserveErr := e.commitWIPBeforeRouting(s, nodeID, traceEntry)
+	haltMsg := fmt.Sprintf("human gate %s: freeform reply matched no label and no unconditional edge labeled \"other\" — stopping pipeline", e.describeFailedNode(s, nodeID))
+	return e.terminalFailureHalt(s, nodeID, traceEntry, preserveErr, haltMsg, selErr)
 }
 
 // unmatchedFailureCascade runs dippin's failure cascade (docs/edges.md § Failure

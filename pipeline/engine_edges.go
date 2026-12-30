@@ -234,8 +234,8 @@ func (e *Engine) isUnmatchedFreeformReply(edges []*Edge, pctx *PipelineContext) 
 	if node == nil || node.Handler != "wait.human" || !hasAnyLabeledEdge(edges) {
 		return false
 	}
-	freeformFallback, _ := pctx.GetInternal(internalKeyFreeformFallback)
-	if node.HumanConfig().Mode != "freeform" && freeformFallback != "true" {
+	freeformReply, _ := pctx.GetInternal(internalKeyFreeformReply)
+	if freeformReply != "true" && node.HumanConfig().Mode != "freeform" {
 		return false
 	}
 	outcome, _ := pctx.Get(ContextKeyOutcome)
@@ -291,7 +291,7 @@ func (e *Engine) selectUnmatchedFreeform(runID string, edges []*Edge, conditions
 			ConditionsTried: conditionsTried,
 		},
 	})
-	return nil, &noMatchingEdgesError{msg: msg}
+	return nil, &noMatchingEdgesError{msg: msg, unmatchedFreeform: true}
 }
 
 // findOtherEdge returns the first unconditional outgoing edge labeled `other`
@@ -322,9 +322,9 @@ func findOtherRoute(edges []*Edge, routeKey func(*Edge) string) *Edge {
 // fallback cannot leak into the next node's routing.
 func mergeOutcomeContext(pctx *PipelineContext, outcome *Outcome) {
 	pctx.Merge(outcome.ContextUpdates)
-	pctx.SetInternal(internalKeyFreeformFallback, "")
-	if outcome.FreeformFallback {
-		pctx.SetInternal(internalKeyFreeformFallback, "true")
+	pctx.SetInternal(internalKeyFreeformReply, "")
+	if outcome.FreeformReply {
+		pctx.SetInternal(internalKeyFreeformReply, "true")
 	}
 }
 
@@ -391,6 +391,10 @@ func (e *Engine) selectByWeight(runID string, edges []*Edge, pctx *PipelineConte
 type noMatchingEdgesError struct {
 	msg             string
 	conditionsTried []ConditionEval
+	// unmatchedFreeform marks the #721 case: a labeled human gate's freeform
+	// reply matched no edge label and no unconditional `other` edge exists.
+	// selectEdgeFailed finalizes it as a terminal gate failure.
+	unmatchedFreeform bool
 }
 
 func (e *noMatchingEdgesError) Error() string { return e.msg }

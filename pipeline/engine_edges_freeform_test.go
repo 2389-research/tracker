@@ -128,6 +128,38 @@ func TestSelectEdge_UnmatchedFreeform_NoOtherFailsWithoutLexicalFallback(t *test
 	if fts[0].NodeID != "Gate" || fts[0].Decision == nil || fts[0].Decision.EdgeTo != "" {
 		t.Errorf("fallthrough event = %+v, want Gate with no edge target", fts[0])
 	}
+	// The gate's outcome is still success, so this failure must still finalize
+	// like a dead-ended failed node: a stage_failed event and a non-nil result
+	// carrying the trace (the resume hint needs it). Codex #752 review.
+	failed := findEvents(events, EventStageFailed)
+	if len(failed) != 1 || failed[0].NodeID != "Gate" {
+		t.Errorf("stage_failed events = %+v, want 1 on Gate", failed)
+	}
+}
+
+// #721 follow-up: the freeform mode may come from a stylesheet or a graph
+// variable, so the graph node's raw mode attr is not "freeform"; the handler
+// marks the outcome from its resolved config and routing still protects it.
+func TestSelectEdge_UnmatchedFreeform_ResolvedModeNotOnGraphNode(t *testing.T) {
+	g := freeformGateGraph()
+	g.Nodes["Gate"].Attrs = map[string]string{"mode": "$gate_mode"}
+	addOtherTarget(g)
+	g.AddEdge(&Edge{From: "Gate", To: "ZOther", Label: "other"})
+	path, events, err := runGateWithOutcome(t, g, Outcome{
+		Status:         OutcomeSuccess,
+		FreeformReply:  true,
+		ContextUpdates: map[string]string{ContextKeyHumanResponse: "typed text"},
+	})
+	if err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+	if !strings.Contains(strings.Join(path, ","), "ZOther") {
+		t.Fatalf("path = %v, want the other edge on a gate whose mode was resolved", path)
+	}
+	fts := findEvents(events, EventConditionalFallthrough)
+	if len(fts) != 1 || fts[0].Decision == nil || fts[0].Decision.EdgePriority != EdgePriorityOther {
+		t.Fatalf("fallthrough = %+v, want one routed by %s", fts, EdgePriorityOther)
+	}
 }
 
 func TestSelectEdge_UnmatchedFreeform_OtherLabelCaseAndChoice(t *testing.T) {
@@ -297,8 +329,8 @@ func TestSelectEdge_UnmatchedInterviewFreeformFallback(t *testing.T) {
 				g.AddEdge(&Edge{From: "Gate", To: "ZOther", Label: "other"})
 			}
 			path, events, err := runGateWithOutcome(t, g, Outcome{
-				Status:           OutcomeSuccess,
-				FreeformFallback: true,
+				Status:        OutcomeSuccess,
+				FreeformReply: true,
 				ContextUpdates: map[string]string{
 					ContextKeyHumanResponse: "unmatched freeform fallback reply",
 				},

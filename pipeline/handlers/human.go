@@ -346,7 +346,7 @@ func (h *HumanHandler) executeFreeform(ctx context.Context, node *pipeline.Node,
 	}
 
 	outcome := pipeline.Outcome{
-		Status: pipeline.OutcomeSuccess,
+		Status: pipeline.OutcomeSuccess, FreeformReply: true,
 		ContextUpdates: map[string]string{
 			pipeline.ContextKeyHumanResponse:            response,
 			pipeline.ContextKeyResponsePrefix + node.ID: response,
