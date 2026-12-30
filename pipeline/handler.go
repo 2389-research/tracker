@@ -19,7 +19,14 @@ type Outcome struct {
 	ContextUpdates     map[string]string
 	PreferredLabel     string
 	SuggestedNextNodes []string
-	Stats              *SessionStats // optional, populated by codergen handler
+	// FreeformReply marks a human gate whose reply came from freeform input:
+	// `mode: freeform`, or an interview-mode gate that parsed zero questions
+	// and fell back to freeform (#721). Edge routing treats an unmatched reply
+	// from such a gate as an unmatched freeform reply, never falling back to
+	// lexical target order. The handler sets it from the resolved node config,
+	// so a stylesheet- or graph-variable-supplied mode is covered too.
+	FreeformReply bool
+	Stats         *SessionStats // optional, populated by codergen handler
 	// FailureReason is an optional short, human-readable reason for an
 	// OutcomeFail (e.g. "command timed out after 5m0s", a writable_paths
 	// refuse-to-start). The engine attaches it as Err on the node's

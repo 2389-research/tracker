@@ -1,5 +1,5 @@
-// ABOUTME: quickfix.dip routing on the real engine: free text at ReviewDiff revises, the revise
-// ABOUTME: budget ends at FinalDecision, red tests still reach the gate, auto-approve discards.
+// ABOUTME: quickfix.dip routing on the real engine: free text at ReviewDiff fails the gate when
+// ABOUTME: no other edge exists, the revise budget ends at FinalDecision, red tests still reach the gate, auto-approve discards.
 package handlers
 
 import (
@@ -72,6 +72,15 @@ type quickfixRun struct {
 
 func (q *quickfixRun) run(t *testing.T, g *pipeline.Graph, iv Interviewer) *pipeline.EngineResult {
 	t.Helper()
+	res, err := q.runWithErr(t, g, iv)
+	if err != nil {
+		t.Fatalf("engine run: %v", err)
+	}
+	return res
+}
+
+func (q *quickfixRun) runWithErr(t *testing.T, g *pipeline.Graph, iv Interviewer) (*pipeline.EngineResult, error) {
+	t.Helper()
 	q.agentCalls = map[string]int{}
 	q.visited = map[string]int{}
 	q.revisionFeedback = map[string]string{}
@@ -104,39 +113,26 @@ func (q *quickfixRun) run(t *testing.T, g *pipeline.Graph, iv Interviewer) *pipe
 			q.mu.Unlock()
 		}
 	})
-	res, err := pipeline.NewEngine(g, reg, pipeline.WithArtifactDir(t.TempDir()), pipeline.WithPipelineEventHandler(events)).Run(context.Background())
-	if err != nil {
-		t.Fatalf("engine run: %v", err)
-	}
-	return res
+	return pipeline.NewEngine(g, reg, pipeline.WithArtifactDir(t.TempDir()), pipeline.WithPipelineEventHandler(events)).Run(context.Background())
 }
 
 func (q *quickfixRun) reached(id string) bool { return q.visited[id] > 0 }
 
-func TestQuickfix_FreeTextRoutesToAskRevision(t *testing.T) {
+func TestQuickfix_FreeTextWithoutOtherEdgeFailsGate(t *testing.T) {
 	g := loadQuickfixGraph(t, "fix the README typo")
 	iv := &scriptedGate{answers: []string{"also fix the second typo", "the one in the last line", "approve"}}
 	q := &quickfixRun{}
-	res := q.run(t, g, iv)
-	if res.Status != pipeline.OutcomeSuccess {
-		t.Fatalf("status = %q, want success", res.Status)
+	_, err := q.runWithErr(t, g, iv)
+	if err == nil {
+		t.Fatalf("free text at a labeled gate with no other edge must fail; visited = %v", q.visited)
 	}
-	for _, id := range []string{"AskRevision", "CheckReviseBudget", "Commit"} {
-		if !q.reached(id) {
-			t.Errorf("%s not reached; visited = %v", id, q.visited)
+	if !strings.Contains(err.Error(), "ReviewDiff") {
+		t.Errorf("error %q should name the gate ReviewDiff", err)
+	}
+	for _, id := range []string{"AskRevision", "Commit", "Discard"} {
+		if q.reached(id) {
+			t.Errorf("unmatched free text must not route to %s; visited = %v", id, q.visited)
 		}
-	}
-	if q.reached("Discard") {
-		t.Error("free text at ReviewDiff must never discard")
-	}
-	if q.visited["ReviewDiff"] != 2 || q.agentCalls["MakeChange"] != 2 {
-		t.Errorf("ReviewDiff ran %d and MakeChange %d times, want 2 each (the change, then the revision)", q.visited["ReviewDiff"], q.agentCalls["MakeChange"])
-	}
-	if got := q.revisionFeedback["node.ReviewDiff.human_response"]; got != "also fix the second typo" {
-		t.Errorf("the revision run saw ReviewDiff feedback %q, want the typed text", got)
-	}
-	if got := q.revisionFeedback["node.AskRevision.human_response"]; got != "the one in the last line" {
-		t.Errorf("the revision run saw AskRevision feedback %q, want the answer", got)
 	}
 }
 
@@ -209,20 +205,21 @@ func TestQuickfix_ApproveAfterExhaustionIsPlainSuccess(t *testing.T) {
 	}
 }
 
-func TestQuickfix_FreeTextAtFinalDecisionKeepsTheWork(t *testing.T) {
+func TestQuickfix_FreeTextAtFinalDecisionFailsGateKeepingTheWork(t *testing.T) {
 	// Out of revisions, the user types a sentence instead of approve/reject:
-	// neither commit nor discard — stop with the worktree kept.
+	// no other edge exists, so the gate fails rather than lexically routing to
+	// AbortRun — neither commit nor discard, so the worktree is kept.
 	g := loadQuickfixGraph(t, "fix the README typo")
 	iv := &scriptedGate{answers: []string{"revise", "smaller", "no — undo the rename"}}
 	q := &quickfixRun{toolOutcomes: map[string]pipeline.Outcome{
 		"CheckReviseBudget": {Status: pipeline.OutcomeSuccess, ContextUpdates: map[string]string{pipeline.ContextKeyToolStdout: "revise-exhausted"}},
 	}}
-	q.run(t, g, iv)
-	if q.reached("Commit") || q.reached("Discard") {
-		t.Fatalf("free text at FinalDecision must neither commit nor discard; visited = %v", q.visited)
+	_, err := q.runWithErr(t, g, iv)
+	if err == nil || !strings.Contains(err.Error(), "FinalDecision") {
+		t.Fatalf("free text at FinalDecision must fail the gate naming it; err = %v, visited = %v", err, q.visited)
 	}
-	if !q.reached("AbortRun") {
-		t.Fatalf("free text at FinalDecision must stop at AbortRun (worktree kept); visited = %v", q.visited)
+	if q.reached("Commit") || q.reached("Discard") || q.reached("AbortRun") {
+		t.Fatalf("free text at FinalDecision must neither commit, discard, nor route lexically to AbortRun; visited = %v", q.visited)
 	}
 }
 

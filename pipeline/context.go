@@ -145,6 +145,10 @@ const (
 	// run carries the resumed ID rather than the freshly generated one. Any
 	// future write must preserve that ordering.
 	InternalKeyRunID = "_run_id"
+	// internalKeyFreeformReply marks that the current node's reply came from
+	// freeform input (mode: freeform, or an interview gate's zero-question
+	// fallback, #721). Set per outcome by mergeOutcomeContext.
+	internalKeyFreeformReply = "_freeform_reply"
 )
 
 // PipelineContext is a thread-safe key-value store shared across all pipeline

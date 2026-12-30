@@ -11,6 +11,10 @@ import (
 	"time"
 )
 
+// EdgePriorityOther marks a hop on a labeled human gate whose unmatched
+// freeform reply was routed by the reserved `other` edge label (#721).
+const EdgePriorityOther = "other"
+
 // selectEdge picks the best outgoing edge using priority: condition > preferred label > suggested IDs > weight > lexical,
 // and finally the graph's section-level `else ->` default (#649) when the node has no unconditional edge of its own.
 // runID is stamped on every emitted decision/fallthrough event so activity.jsonl consumers can group every line by run.
@@ -22,9 +26,8 @@ func (e *Engine) selectEdge(runID string, edges []*Edge, pctx *PipelineContext) 
 		return edge, err
 	}
 
-	if edge := e.selectByLabel(runID, edges, pctx, ctxSnap); edge != nil {
-		e.emitFallthroughIfNeeded(runID, edge, "label", conditionsTried, ctxSnap)
-		return edge, nil
+	if edge, err, handled := e.selectByLabelOrFreeform(runID, edges, pctx, conditionsTried, ctxSnap); handled {
+		return edge, err
 	}
 
 	if edge := e.selectBySuggested(runID, edges, pctx, ctxSnap); edge != nil {
@@ -199,6 +202,132 @@ func (e *Engine) selectByLabel(runID string, edges []*Edge, pctx *PipelineContex
 	return nil
 }
 
+// selectByLabelOrFreeform tries normal preferred-label routing, then handles
+// the #721 unmatched-freeform case on a labeled human gate. handled is true
+// when routing was decided here (either an edge was selected or an error was
+// returned).
+func (e *Engine) selectByLabelOrFreeform(runID string, edges []*Edge, pctx *PipelineContext, conditionsTried []ConditionEval, ctxSnap map[string]string) (*Edge, error, bool) {
+	if edge := e.selectByLabel(runID, edges, pctx, ctxSnap); edge != nil {
+		e.emitFallthroughIfNeeded(runID, edge, "label", conditionsTried, ctxSnap)
+		return edge, nil, true
+	}
+	if !e.isUnmatchedFreeformReply(edges, pctx) {
+		return nil, nil, false
+	}
+	edge, err := e.selectUnmatchedFreeform(runID, edges, conditionsTried, ctxSnap)
+	return edge, attachConditionsTried(err, conditionsTried), true
+}
+
+// isUnmatchedFreeformReply reports whether routing reached an unconditional
+// fallback on a labeled freeform human gate after its reply matched no edge
+// label. Only a successful freeform gate (including an interview gate that
+// fell back to freeform input with zero questions) can be an unmatched
+// freeform reply: other modes (choice, yes/no, structured interview) and
+// failed/timed-out gates must follow normal routing and the failure cascade.
+// The engine must route such a reply only to an explicit `other` edge (or fail
+// the gate), never by lexical target order (#721).
+func (e *Engine) isUnmatchedFreeformReply(edges []*Edge, pctx *PipelineContext) bool {
+	if len(edges) == 0 {
+		return false
+	}
+	node := e.graph.Nodes[edges[0].From]
+	if node == nil || node.Handler != "wait.human" || !hasAnyLabeledEdge(edges) {
+		return false
+	}
+	freeformReply, _ := pctx.GetInternal(internalKeyFreeformReply)
+	if freeformReply != "true" && node.HumanConfig().Mode != "freeform" {
+		return false
+	}
+	outcome, _ := pctx.Get(ContextKeyOutcome)
+	return outcome == string(OutcomeSuccess)
+}
+
+// hasAnyLabeledEdge reports whether any outgoing edge carries a label or Choice
+// routing key, marking the gate as a labeled gate.
+func hasAnyLabeledEdge(edges []*Edge) bool {
+	for _, edge := range edges {
+		if edge.Label != "" || edge.Choice != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// selectUnmatchedFreeform routes an unmatched freeform reply on a labeled
+// gate to the edge labeled `other` when declared; otherwise it fails the gate
+// with a clear error naming it. Both paths emit EventConditionalFallthrough
+// for `tracker diagnose` (#721).
+func (e *Engine) selectUnmatchedFreeform(runID string, edges []*Edge, conditionsTried []ConditionEval, ctxSnap map[string]string) (*Edge, error) {
+	from := edges[0].From
+	if edge := findOtherEdge(edges); edge != nil {
+		e.emitEdgeSelected(runID, edge, EdgePriorityOther, ctxSnap)
+		e.emit(PipelineEvent{
+			Type:      EventConditionalFallthrough,
+			Timestamp: time.Now(),
+			RunID:     runID,
+			NodeID:    from,
+			Message:   fmt.Sprintf("conditional fallthrough on node %q: freeform reply matched no label; routed by edge labeled %q -> %q", from, "other", edge.To),
+			Decision: &DecisionDetail{
+				EdgeFrom:        from,
+				EdgeTo:          edge.To,
+				EdgePriority:    EdgePriorityOther,
+				ContextSnapshot: ctxSnap,
+				ConditionsTried: conditionsTried,
+			},
+		})
+		return edge, nil
+	}
+	msg := fmt.Sprintf("human gate %q: freeform reply matched no label and no unconditional edge labeled %q was available", from, "other")
+	e.emit(PipelineEvent{
+		Type:      EventConditionalFallthrough,
+		Timestamp: time.Now(),
+		RunID:     runID,
+		NodeID:    from,
+		Message:   msg,
+		Decision: &DecisionDetail{
+			EdgeFrom:        from,
+			EdgePriority:    EdgePriorityOther,
+			ContextSnapshot: ctxSnap,
+			ConditionsTried: conditionsTried,
+		},
+	})
+	return nil, &noMatchingEdgesError{msg: msg, unmatchedFreeform: true}
+}
+
+// findOtherEdge returns the first unconditional outgoing edge labeled `other`
+// (or whose Choice routing key is `other`), case-insensitively. Label wins
+// over Choice. Conditional edges were already evaluated by selectByCondition,
+// so a guarded `other` edge whose guard failed must not be selected here.
+func findOtherEdge(edges []*Edge) *Edge {
+	if edge := findOtherRoute(edges, func(e *Edge) string { return e.Label }); edge != nil {
+		return edge
+	}
+	return findOtherRoute(edges, func(e *Edge) string { return e.Choice })
+}
+
+// findOtherRoute returns the first unconditional edge whose route key reads
+// "other" (case-insensitive, trimmed).
+func findOtherRoute(edges []*Edge, routeKey func(*Edge) string) *Edge {
+	for _, edge := range edges {
+		if edge.Condition == "" && strings.EqualFold(strings.TrimSpace(routeKey(edge)), "other") {
+			return edge
+		}
+	}
+	return nil
+}
+
+// mergeOutcomeContext merges the outcome's context updates into the run
+// context and records the per-node freeform-fallback marker (#721) that edge
+// selection reads. The marker is cleared on every outcome so a prior node's
+// fallback cannot leak into the next node's routing.
+func mergeOutcomeContext(pctx *PipelineContext, outcome *Outcome) {
+	pctx.Merge(outcome.ContextUpdates)
+	pctx.SetInternal(internalKeyFreeformReply, "")
+	if outcome.FreeformReply {
+		pctx.SetInternal(internalKeyFreeformReply, "true")
+	}
+}
+
 // selectBySuggested matches edges by handler-suggested next node IDs.
 func (e *Engine) selectBySuggested(runID string, edges []*Edge, pctx *PipelineContext, ctxSnap map[string]string) *Edge {
 	suggested, ok := pctx.Get(ContextKeySuggestedNextNodes)
@@ -262,6 +391,10 @@ func (e *Engine) selectByWeight(runID string, edges []*Edge, pctx *PipelineConte
 type noMatchingEdgesError struct {
 	msg             string
 	conditionsTried []ConditionEval
+	// unmatchedFreeform marks the #721 case: a labeled human gate's freeform
+	// reply matched no edge label and no unconditional `other` edge exists.
+	// selectEdgeFailed finalizes it as a terminal gate failure.
+	unmatchedFreeform bool
 }
 
 func (e *noMatchingEdgesError) Error() string { return e.msg }

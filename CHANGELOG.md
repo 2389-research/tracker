@@ -89,6 +89,8 @@ interleaved with harness internals.
 
 ### Changed
 
+- **Unmatched freeform replies on labeled human gates no longer route by lexical target order (#721).** A freeform reply (including a zero-question interview fallback) that matches no edge label now takes an unconditional outgoing edge labeled `other` when one is declared; otherwise the gate fails with an error naming it. Both paths emit `conditional_fallthrough` (priority `other`) for `tracker diagnose`. Existing workflows that rely on arbitrary typed text at a labeled gate must add an `other`-labeled edge.
+
 - **dippin-lang v0.83.0 → v0.84.0 (#745).** Catalog data only; the `pricing`
   API is unchanged. Mistral `mistral-large-4` (and its `mistral-large-4-0`
   alias) is about half price — input $1.36 → $0.70, output $4.18 → $2.10,

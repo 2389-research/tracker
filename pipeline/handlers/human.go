@@ -346,7 +346,7 @@ func (h *HumanHandler) executeFreeform(ctx context.Context, node *pipeline.Node,
 	}
 
 	outcome := pipeline.Outcome{
-		Status: pipeline.OutcomeSuccess,
+		Status: pipeline.OutcomeSuccess, FreeformReply: true,
 		ContextUpdates: map[string]string{
 			pipeline.ContextKeyHumanResponse:            response,
 			pipeline.ContextKeyResponsePrefix + node.ID: response,
@@ -464,33 +464,6 @@ func parseInterviewQuestions(agentOutput string) []Question {
 		questions = ParseQuestions(agentOutput)
 	}
 	return questions
-}
-
-// executeInterviewFallback handles the zero-questions case by falling back to
-// freeform input and also storing the response under answersKey.
-func (h *HumanHandler) executeInterviewFallback(ctx context.Context, node *pipeline.Node, pctx *pipeline.PipelineContext, agentOutput, answersKey string) (pipeline.Outcome, error) {
-	prompt := node.HumanConfig().Prompt
-	if prompt == "" {
-		prompt = node.Label
-	}
-	if prompt == "" {
-		prompt = "No questions were generated. Please provide any input."
-	}
-	if agentOutput != "" {
-		prompt = prompt + "\n\n---\n" + agentOutput
-	}
-	outcome, err := h.executeFreeform(ctx, node, prompt)
-	if err != nil {
-		return outcome, err
-	}
-	// Also persist the freeform response under answers_key so downstream
-	// nodes that read the interview answers can find it.
-	if outcome.ContextUpdates != nil {
-		if resp, ok := outcome.ContextUpdates[pipeline.ContextKeyHumanResponse]; ok {
-			outcome.ContextUpdates[answersKey] = resp
-		}
-	}
-	return outcome, nil
 }
 
 // runInterview loads any previous answers for pre-fill, presents the interview,
