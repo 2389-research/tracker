@@ -10,7 +10,7 @@
 # hatch cases of the sourced ci-probe.sh are lib/ci-probe_test.sh's.
 #   V1 no stack → milestone exit 3 NOT-YET-VERIFIABLE (tracker-runner #857),
 #      --final exit 1, unless .ai/build/no-tests-ok (NOTE, exit 0)
-#   V2 go: build → test -v ./... → vet (#299); zero executed tests = exit 3
+#   V2 go: build → test -v <scoped> → vet (#299); zero executed tests = exit 3
 #      (tracker-runner #873: the oracle is a POSITIVE `=== RUN` count)
 #   V3 #392/#436 scoping + LINT_NEW_FROM_REV only with a real base; BSD awk (E1)
 #   V4 known_failures → anchored `-skip` (#640 D7); invalid regex fails closed
@@ -37,8 +37,14 @@
 #   V15 #726: an UNCHANGED cargo member crate's stack is skipped (not run as
 #      the whole workspace) so a test-less milestone cannot green on the
 #      prior suite; unknown range still falls back to the whole workspace
-#   R1-R4 real go: uncommitted+untracked scope, reverse deps, non-package
-#      filter, -skip anchoring semantics
+#   V16 #758: a Go milestone with no changed .go files — or whose changed .go
+#      files are in no buildable package — SKIPS the Go stack (no go test,
+#      no manifest names) so a test-less milestone is exit 3
+#      NOT-YET-VERIFIABLE, never green on the prior suite; a changed
+#      package's own test is the green control; only an unknown range
+#      (non-git tree) falls back to ./...
+#   R1-R5 real go: uncommitted+untracked scope, reverse deps, non-package
+#      filter, -skip anchoring semantics, deletions
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 fail=0
@@ -106,18 +112,23 @@ check "V1c opt-out milestone exit 0"      "0" "$VRC"
 check "V1c opt-out milestone: no verdict" "no"  "$(vhas 'NOT-YET-VERIFIABLE')"
 rm -f "$WORK/.ai/build/no-tests-ok"
 
-# V2. Go stack, no commits: build, `test -v ./...` (verbose so executed tests
-#     are countable), vet; the golangci-lint shim is present so it runs
+# V2. Go stack, no commits: build, `test -v <scoped>` (verbose so executed
+#     tests are countable), vet; the golangci-lint shim is present so it runs
 #     WITHOUT --new-from-rev (empty-tree base). The shim's default output has
 #     one `=== RUN`, so the suite counts as an oracle → exit 0. A run that
 #     executes ZERO tests (no `=== RUN` — tracker-runner #873: `go test`
 #     exits 0 on an empty suite) is NOT green: exit 3, with the NOTE.
+#     The untracked main.go is the milestone's changed .go file: with a KNOWN
+#     range (#758) an empty Go scope skips the stack, so a fixture that wants
+#     the Go stack to run needs a changed .go file in scope.
 touch "$WORK/go.mod"
+printf 'package main\n\nfunc main() {}\n' > "$WORK/main.go"
 verify
 check "V2 exit 0"                         "0" "$VRC"
-check "V2 build before test"              "yes" "$(has_re_in "$(calls)" 'go build ./...;.*go test -v ./...')"
-check "V2 vet then lint after tests"      "yes" "$(has_re_in "$(calls)" 'go test -v ./...;.*go vet ./...;golangci-lint version;golangci-lint run$')"
-check "V2 ./... fallback message"         "yes" "$(vhas 'no changed Go files in milestone range — testing ./...')"
+check "V2 build before test"              "yes" "$(has_re_in "$(calls)" 'go build ./...;.*go test -v \.;')"
+check "V2 vet then lint after tests"      "yes" "$(has_re_in "$(calls)" 'go test -v \.;.*go vet ./...;golangci-lint version;golangci-lint run$')"
+check "V2 scope message"                 "yes" "$(vhas 'milestone-scoped go test (1 package(s), 0 via reverse deps): .')"
+check "V2 no ./... fallback with a known range" "no" "$(vhas 'testing ./...')"
 check "V2 no lint scoping w/o base"       "no" "$(vhas '--new-from-rev')"
 check "V2 stack header names dir"         "yes" "$(vhas '=== stack: go in . ===')"
 check "V2 test output surfaced"           "yes" "$(vhas '=== RUN   TestShim')"
@@ -147,6 +158,7 @@ verify
 check "V2d red run: exit 1"               "1" "$VRC"
 check "V2d red run: no verdict"           "no"  "$(vhas 'NOT-YET-VERIFIABLE')"
 reset_rc
+rm -f "$WORK/main.go"
 
 # V3. #392 milestone scoping: commit A (base), then commit B touching
 #     pkg/a/a.go and root main.go → targets `. ./pkg/a` (the shim echoes the
@@ -245,6 +257,9 @@ rm -f "$WORK/go.mod"
 #     backend/.venv/ tree is never a python stack.
 mkdir -p "$WORK/backend/.venv/lib/site-packages/dep" "$WORK/services/api" "$WORK/frontend" "$WORK/vendor/x" "$WORK/node_modules/y" "$WORK/testdata/z"
 touch "$WORK/backend/go.mod" "$WORK/services/api/go.mod" "$WORK/backend/.venv/lib/site-packages/dep/pyproject.toml" "$WORK/frontend/package.json" "$WORK/vendor/x/Cargo.toml" "$WORK/node_modules/y/package.json" "$WORK/testdata/z/go.mod"
+# A changed .go file per Go stack so the #758 scope keeps both stacks in play.
+printf 'package main\n' > "$WORK/backend/main.go"
+printf 'package main\n' > "$WORK/services/api/main.go"
 # Shims log their cwd-relative dir via the stack header; prove cwd by a
 # shim that records $PWD.
 cat > "$STATE/bin/npm" <<SHIM
@@ -568,6 +583,74 @@ G rm -rq crates Cargo.toml; G commit -q -m rust-v15-gone
 rm -f "$WORK/.ai/build/milestone-start-sha"
 reset_rc
 
+# V16. #758: a Go milestone with NO changed .go files must not green on the
+#      module's PRIOR suite. A known milestone range with an empty Go scope
+#      SKIPS the stack (GO_SKIP: no go test, no manifest names) — the Go
+#      mirror of #726 — so a test-less milestone lands on exit 3
+#      NOT-YET-VERIFIABLE. The go shim prints a real per-test line for any
+#      `go test` (the prior suite), so only the skip keeps it out of the
+#      manifest and the count. A milestone whose changed .go files are in no
+#      buildable package (testdata/) skips the same way; authoring a test in
+#      a changed package is the green control; an UNKNOWN range (non-git
+#      tree) still falls back to ./...
+VG="$STATE/v16-repo"
+mkdir -p "$VG/.ai/build" "$VG/pkg/a"
+cp "$LIB_DIR/verify.sh" "$VG/.ai/build/verify.sh"
+cp "$LIB_DIR/ci-probe.sh" "$VG/.ai/build/ci-probe.sh"
+printf '.ai/\n' > "$VG/.gitignore"
+printf 'module vg\n\ngo 1.22\n' > "$VG/go.mod"
+printf 'package a\n\nfunc A() int { return 1 }\n' > "$VG/pkg/a/a.go"
+printf 'package main\n\nfunc main() {}\n' > "$VG/main.go"
+printf 'base\n' > "$VG/README.md"
+GV() { git -C "$VG" -c user.name=t -c user.email=t@t "$@"; }
+GV -c init.defaultBranch=main init -q
+GV add -A; GV commit -q -m v16-base
+GV rev-parse HEAD > "$VG/.ai/build/milestone-start-sha"
+VMAN="$VG/.ai/build/executed-tests.txt"
+vmhas() { grep -qxF -- "$1" "$VMAN" 2>/dev/null && echo yes || echo no; }
+vvg() { rm -f "$STATE/calls" "$STATE/argv"; VOUT="$( (cd "$VG" && PATH="$STATE/bin:$PATH" "${TEST_SH:-sh}" .ai/build/verify.sh) 2>&1)"; VRC=$?; }
+# Milestone touches only docs → no changed .go → the Go stack is skipped.
+printf 'docs only\n' >> "$VG/README.md"
+vvg
+check "V16 no Go change: exit 3 (not green)" "3" "$VRC"
+check "V16 no Go change: no go test"     "no"  "$(chas 'go test')"
+check "V16 no Go change: go build ran"   "yes" "$(chas 'go build ./...')"
+check "V16 no Go change: skip note"      "yes" "$(vhas 'no changed Go files in milestone range — skipping go test for this stack')"
+check "V16 no Go change: prior suite not counted" "no" "$(vmhas TestShim)"
+check "V16 no Go change: no manifest names" "0" "$(grep -vc '^#' "$VMAN")"
+check "V16 no Go change: verdict"        "yes" "$(vhas 'NOT-YET-VERIFIABLE')"
+# A changed .go file in NO buildable package (testdata/) is the same hole:
+# skipped, never a ./... run.
+mkdir -p "$VG/testdata"; printf 'package testdata\n' > "$VG/testdata/t.go"
+vvg
+check "V16 non-package change: exit 3"   "3" "$VRC"
+check "V16 non-package change: no go test" "no" "$(chas 'go test')"
+check "V16 non-package change: skip note" "yes" "$(vhas 'changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — skipping go test for this stack')"
+rm -rf "$VG/testdata"
+# Green control: the same milestone authors a test in a changed package →
+# that package's test is the oracle, and it lands in the manifest.
+printf 'package a\n\nimport "testing"\n\nfunc TestAuthored(t *testing.T) {}\n' > "$VG/pkg/a/a_test.go"
+vvg
+check "V16 green control: exit 0"        "0" "$VRC"
+check "V16 green control: scoped argv"   "yes" "$(argv_has "go${TAB}test${TAB}-v${TAB}./pkg/a")"
+check "V16 green control: test named"    "yes" "$(vmhas TestShim)"
+check "V16 green control: no skip note"  "no"  "$(vhas 'skipping go test')"
+# Unknown milestone range (no base): the ./... fallback still applies — a
+# NON-git tree, so MS_BASE stays empty and all ranges are unknown.
+VNG="$STATE/v16-nogit"
+mkdir -p "$VNG/.ai/build"
+cp "$LIB_DIR/verify.sh" "$VNG/.ai/build/verify.sh"
+cp "$LIB_DIR/ci-probe.sh" "$VNG/.ai/build/ci-probe.sh"
+printf 'module vng\n\ngo 1.22\n' > "$VNG/go.mod"
+printf 'package main\n\nfunc main() {}\n' > "$VNG/main.go"
+rm -f "$STATE/calls" "$STATE/argv"
+VNOUT="$( (cd "$VNG" && PATH="$STATE/bin:$PATH" "${TEST_SH:-sh}" .ai/build/verify.sh) 2>&1)"; VNRC=$?
+check "V16 unknown range: exit 0"        "0" "$VNRC"
+check "V16 unknown range: whole module"  "yes" "$(argv_has "go${TAB}test${TAB}-v${TAB}./...")"
+check "V16 unknown range: note"          "yes" "$(contains "$VNOUT" 'not a git repo / no base — testing ./...')"
+check "V16 unknown range: test counted"  "yes" "$(contains "$(cat "$VNG/.ai/build/executed-tests.txt")" TestShim)"
+reset_rc
+
 # V12. Python (tracker-runner #857 / fix sets #3 #5). Interpreter chain:
 #      .venv/bin/python -m pytest → venv/bin/python -m pytest → pytest →
 #      uv run [--frozen] pytest. A manifest (pyproject.toml) always attempts
@@ -822,9 +905,12 @@ if command -v go >/dev/null 2>&1; then
   check "R2 untracked package in scope"     "yes" "$(vhas 'milestone-scoped go test (1 package(s), 0 via reverse deps): fx/d')"
   rm -rf "$RW/d"
 
-  # R3. #640 D9: changed files that are NOT packages — testdata/, _gen/, a
-  #     build-tag-excluded file, a nested module — never yield a fake red;
-  #     with nothing buildable in the change set the scope falls back to ./...
+  # R3. #640 D9/#758: changed files that are NOT packages — testdata/, _gen/,
+  #     a build-tag-excluded file, a nested module — never yield a fake red.
+  #     With a KNOWN milestone range and nothing buildable in the change set
+  #     the root stack is SKIPPED (not a ./... run that would count the prior
+  #     suite, #758); the nested module is its own stack and runs (it has no
+  #     tests, so nothing executed is an oracle) → NOT-YET-VERIFIABLE.
   mkdir -p "$RW/testdata" "$RW/_gen" "$RW/tools" "$RW/nested"
   printf 'package testdata\n' > "$RW/testdata/t.go"
   printf 'package gen\n' > "$RW/_gen/g.go"
@@ -833,8 +919,9 @@ if command -v go >/dev/null 2>&1; then
   printf 'package nested\n' > "$RW/nested/n.go"
   RG add -A; RG commit -q -m nonpkgs
   rverify
-  check "R3 non-packages: exit 0"           "0" "$VRC"
-  check "R3 non-packages: fallback note"    "yes" "$(vhas 'changed Go files are not in any buildable package')"
+  check "R3 non-packages: NOT-YET-VERIFIABLE" "3" "$VRC"
+  check "R3 non-packages: skip note"        "yes" "$(vhas 'changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — skipping go test')"
+  check "R3 non-packages: prior suite not run" "no" "$(vhas 'fx/b')"
   check "R3 nested module runs itself"      "yes" "$(vhas '=== stack: go in nested ===')"
   RG rev-parse HEAD > "$RW/.ai/build/milestone-start-sha"
 

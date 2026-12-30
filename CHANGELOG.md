@@ -71,6 +71,28 @@ interleaved with harness internals.
 
 ### Fixed
 
+- **`build_product` / superspec: a Go milestone with no changed `.go` files is
+  no longer tested whole (#758).** The Go mirror of #726: in milestone mode
+  `go_scope_targets` fell back to `go test ./...` when the milestone range had
+  no changed `.go` files, so a milestone that touched only docs, config or
+  another stack ran the whole module suite and could count the prior
+  milestone's passing tests as its positive executed count — a test-less
+  milestone greened on it. With a known milestone range an empty Go scope now
+  SKIPS the stack (`GO_SKIP`: no `go test`, no manifest names), and so does a
+  milestone whose changed `.go` files are in no buildable package
+  (`testdata/`, build-tag-excluded, nested module); the `./...` fallback
+  applies only when the milestone range is unknown (no base — not a git
+  repo), plus the existing bounded-scope failures (unreadable `go list`, more
+  than `GO_SCOPE_MAX` packages). The deny-by-default verdict then holds: a
+  milestone that authored no test is `NOT-YET-VERIFIABLE` (exit 3), not
+  green. Fixture suite V16 (`lib/verify_test.sh`): a docs-only milestone and a
+  non-package `.go` change both skip (no `go test`, prior suite out of the
+  manifest, exit 3), a green control counts a changed package's own test, a
+  non-git tree still falls back to `./...`; V2/V8 fixtures given a changed
+  `.go` file so the Go stack still runs in scope, R3 updated (non-package
+  change → skip), TestMilestone's Go fixture given a changed `.go` file.
+  Superspec's parity copy re-synced.
+
 - **Website builds on Hugo 0.166 (#638).** `site/hugo.toml` now sets
   `security.allowContent = ["^text/html$"]`, whitelisting the raw `.html`
   pages under `site/content/`. Hugo 0.162+ denies `text/html` content by

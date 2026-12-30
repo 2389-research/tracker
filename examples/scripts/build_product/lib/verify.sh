@@ -29,8 +29,10 @@
 #   (default) milestone gate — Go tests are scoped to the packages this
 #     milestone touched (#392, #640 D2/D3/D9: base→WORKTREE incl. uncommitted
 #     and untracked files, plus every package that depends on them, filtered
-#     through `go list -e`); known_failures entries are skipped (Go `-skip`,
-#     pytest `-k`); no oracle → exit 3.
+#     through `go list -e`; a Go stack with no changed .go files — or whose
+#     changed .go files are in no buildable package — is skipped, #758);
+#     known_failures entries are skipped (Go `-skip`, pytest `-k`); no
+#     oracle → exit 3.
 #   --final  ship gate (FinalBuild) — whole tree, `go test -count=1`,
 #     known_failures IGNORED (the still-listed entries are printed as the
 #     reason a red run is red), no oracle → exit 1 unless the operator stamp
@@ -146,16 +148,30 @@ fi
 # (#640 D9), plus every package in this module whose dependency closure
 # touches a changed package (#640 D3). Bounded: an unreadable `go list` or
 # a closure over GO_SCOPE_MAX packages falls back to ./... with a note.
+#
+# #758 (the Go mirror of the cargo fix, #726): with a KNOWN milestone range
+# (MS_BASE set) an empty Go scope SKIPS the stack (GO_SKIP=1) — it never
+# falls back to ./... . A milestone that touched no .go file (docs, config,
+# another stack) used to run the whole module suite and count the PRIOR
+# milestone's passing tests as this milestone's oracle (a test-less
+# milestone greened) — and so did a milestone whose changed .go files were
+# in no buildable package (testdata/, build-tag-excluded, nested module),
+# which used to fall back the same way. Only an UNKNOWN range (no base: not a
+# git repo, so MS_BASE is empty) tests ./... with a note; the bounded-scope
+# failures (unreadable `go list`, > GO_SCOPE_MAX packages) keep their ./...
+# fallback.
 GO_SCOPE_MAX=64
 go_scope_targets() {
   GO_TEST_TARGET="./..."
+  GO_SKIP=""
   [ -n "$MS_BASE" ] || { echo "--- not a git repo / no base — testing ./... ---"; return 0; }
   CHANGED_FILES=$( {
       git diff --relative --name-only "$MS_BASE" -- . 2>/dev/null
       git ls-files --others --exclude-standard -- '*.go' 2>/dev/null
     } | grep -E '\.go$' | sort -u)
   if [ -z "$CHANGED_FILES" ]; then
-    echo "--- no changed Go files in milestone range — testing ./... ---"
+    GO_SKIP=1
+    echo "--- no changed Go files in milestone range — skipping go test for this stack (an unchanged module's prior suite is not this milestone's oracle) ---"
     return 0
   fi
   # File → directory, dropping testdata/, _*/ and .*/ segments (never
@@ -176,7 +192,8 @@ $d"
   # shellcheck disable=SC2086  # one ./dir token per line, no globs
   CHANGED_PKGS=$(go list -e -f '{{if not .Error}}{{.ImportPath}}{{end}}' $CHANGED_DIRS 2>/dev/null | grep . | sort -u || true)
   if [ -z "$CHANGED_PKGS" ]; then
-    echo "--- changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — testing ./... ---"
+    GO_SKIP=1
+    echo "--- changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — skipping go test for this stack (no package to scope to; a whole-module run would count a prior suite) ---"
     return 0
   fi
   DEPS_TMP=$(mktemp)
@@ -265,6 +282,14 @@ run_stack_go() {
       go test -v -count=1 ./... > "$GO_OUT" 2>&1 || GRC=1
     else
       go_scope_targets
+      if [ -n "$GO_SKIP" ]; then
+        # #758: nothing this milestone changed is scoped to this stack — run
+        # no tests (its prior suite is not this milestone's oracle) and list
+        # no names, so RAN_TESTS stays unset unless another stack executed a
+        # real oracle.
+        rm -f "$GO_OUT"
+        exit 0
+      fi
       # shellcheck disable=SC2086
       if ! go_has_tests $GO_TEST_TARGET; then
         echo "NOTE: no Go test files in scope ($GO_TEST_TARGET) — go test proves only that the code compiles; with no other oracle this milestone is NOT-YET-VERIFIABLE (the milestone verifier decides whether its done-when needs tests)."
