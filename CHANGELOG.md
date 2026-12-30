@@ -15,6 +15,17 @@ interleaved with harness internals.
 
 ### Added
 
+- **Session stop reasons reach hosts (#754).** `agent.EventSessionEnd` now
+  carries `Disposition` — the `agent.Disposition.String()` token (`completed`,
+  `error`, `empty_response`, `loop_detected`, `node_cost_exceeded`,
+  `no_progress`, `max_turns`) — on every stop path, and
+  `pipeline.SessionStats.Disposition` carries the same token in the trace
+  (`run.json` / `--json`), populated from `SessionResult.Disposition` in
+  `buildSessionStats`. The `--json` stream and `activity.jsonl` write it as
+  `disposition` on `session_end` lines. A parallel node's summed stats keep
+  `Disposition` only when every branch reports the same non-empty token;
+  disagreement keeps it empty.
+
 - **`on_permission_denial: warn` for Claude Code nodes (#749).** A node whose
   tool call Claude Code refused (a `PreToolUse` hook `deny`, a settings rule)
   used to fail even when the model worked around it and answered

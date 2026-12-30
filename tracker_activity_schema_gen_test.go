@@ -69,7 +69,7 @@ func TestParseActivityLine_ByteLevelKnownFields(t *testing.T) {
 	line := []byte(`{"ts":"2026-07-28T12:00:00.000Z","source":"agent","type":"turn_metrics",` +
 		`"run_id":"run-1","node_id":"build","session_id":"sess-7","turn_no":3,"call_id":"call-2",` +
 		`"tool_name":"bash","tool_input":"{\"cmd\":\"go test\"}","token_input":120,"token_output":45,` +
-		`"cache_read_tokens":900,"finish_reason":"stop","terminal_status":"success",` +
+		`"cache_read_tokens":900,"finish_reason":"stop","disposition":"completed","terminal_status":"success",` +
 		`"resume_after":"2026-07-28T13:00:00Z","override_subgraph_path":["parent","child"]}`)
 	entry, ok := ParseActivityLine(string(line))
 	if !ok {
@@ -91,6 +91,7 @@ func TestParseActivityLine_ByteLevelKnownFields(t *testing.T) {
 		{"TokenOutput", entry.TokenOutput, 45},
 		{"CacheReadTokens", entry.CacheReadTokens, 900},
 		{"FinishReason", entry.FinishReason, "stop"},
+		{"Disposition", entry.Disposition, "completed"},
 		{"TerminalStatus", entry.TerminalStatus, "success"},
 		{"ResumeAfter", entry.ResumeAfter, "2026-07-28T13:00:00Z"},
 	}

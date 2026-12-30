@@ -163,6 +163,7 @@ type activityRawLine struct {
 	TurnDurationMs     int64   `json:"turn_duration_ms"`
 	CallID             string  `json:"call_id"`
 	FinishReason       string  `json:"finish_reason"`
+	Disposition        string  `json:"disposition"`
 	TerminalStatus     string  `json:"terminal_status"`
 	ResumeAfter        string  `json:"resume_after"`
 }
@@ -272,6 +273,7 @@ func (r *activityRawLine) toEntry(ts time.Time) ActivityEntry {
 	entry.TurnDurationMs = r.TurnDurationMs
 	entry.CallID = r.CallID
 	entry.FinishReason = r.FinishReason
+	entry.Disposition = r.Disposition
 	entry.TerminalStatus = r.TerminalStatus
 	entry.ResumeAfter = r.ResumeAfter
 	return entry

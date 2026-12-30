@@ -191,7 +191,10 @@ type ActivityEntry struct {
 	TurnDurationMs     int64
 	CallID             string
 	FinishReason       string
-	TerminalStatus     string
+	// Disposition is the session's stop-reason token on a session_end line
+	// (#754) — the agent.Disposition.String() value. Empty on other events.
+	Disposition    string
+	TerminalStatus string
 	// ResumeAfter is the provider's rate/usage reset time (RFC3339 string), set
 	// only on a billing_paused line whose pause carried it (#591). Kept as the
 	// on-disk string — like TerminalStatus — rather than a typed time.Time so

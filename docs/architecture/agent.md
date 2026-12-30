@@ -100,6 +100,12 @@ The loop lives in [`session.go`](../../agent/session.go) (`Run`, `runTurnLoop`, 
 
 `SessionResult.Disposition` (#601) is the single authoritative stop reason — `deriveDisposition` (in [`result.go`](../../agent/result.go)) maps the run's terminal signals to exactly one value (`completed` / `error` / `empty_response` / `loop_detected` / `node_cost_exceeded` / `no_progress` / `max_turns`), with the precedence living in that one place instead of being re-derived by each consumer. The historical boolean flags (`MaxTurnsUsed`, `LoopDetected`, `NodeCostExceeded`, `NoProgressDetected`) are retained as DEPRECATED derived views for one release; the loop path still sets both `LoopDetected` and `MaxTurnsUsed`, and `Disposition` names the more specific reason. `BreachVerify` is orthogonal and meaningful only on a `max_turns` stop.
 
+`EventSessionEnd` carries the same stop-reason token in `Event.Disposition`
+(`agent.Disposition.String()`), and the `--json` stream / `activity.jsonl`
+write it as `disposition` on the `session_end` line, so event consumers and
+trace readers both see why a session stopped (#754). `pipeline.SessionStats`
+also carries it as `Disposition` for trace consumers.
+
 ## Tool registry
 
 Tools register by name; the session exposes them to the LLM via `llm.ToolDefinition` (name, description, JSON schema). Built-ins live in `agent/tools/`:

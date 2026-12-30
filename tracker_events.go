@@ -208,6 +208,9 @@ type StreamEvent struct {
 	TurnDurationMs     int64   `json:"turn_duration_ms,omitempty"`
 	CallID             string  `json:"call_id,omitempty"`
 	FinishReason       string  `json:"finish_reason,omitempty"`
+	// Disposition is the session's stop-reason token on a session_end event
+	// (#754) — the agent.Disposition.String() value. Empty on other events.
+	Disposition string `json:"disposition,omitempty"`
 
 	// Run snapshot fields — set on pipeline_started, from pipeline.RunSnapshot:
 	// the top-level node inventory (sorted by ID, not execution order) plus

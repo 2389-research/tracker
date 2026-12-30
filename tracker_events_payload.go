@@ -212,6 +212,7 @@ func applyStreamAgentCapture(entry *StreamEvent, evt agent.Event) {
 	entry.TurnNo = evt.Turn
 	entry.ToolInput = evt.ToolInput
 	entry.FinishReason = evt.FinishReason
+	entry.Disposition = evt.Disposition
 	entry.CallID = evt.CallID
 	entry.ToolDurationMs = evt.ToolDuration.Milliseconds()
 	entry.ContextUtilization = evt.ContextUtilization

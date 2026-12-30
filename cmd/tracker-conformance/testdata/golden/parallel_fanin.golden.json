@@ -69,6 +69,7 @@
         "cache_write_tokens": 0,
         "compactions": 0,
         "cost_usd": 0,
+        "disposition": "completed",
         "input_tokens": 200,
         "output_tokens": 100,
         "provider": "stub",

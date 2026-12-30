@@ -196,6 +196,7 @@ var schema = []group{
 			{Go: "TurnDurationMs", JSON: "turn_duration_ms", Type: "int64"},
 			{Go: "CallID", JSON: "call_id", Type: "string"},
 			{Go: "FinishReason", JSON: "finish_reason", Type: "string"},
+			{Go: "Disposition", JSON: "disposition", Type: "string", Doc: "Disposition is the session's stop-reason token on a session_end line\n(#754) — the agent.Disposition.String() value. Empty on other events."},
 			{Go: "TerminalStatus", JSON: "terminal_status", Type: "string"},
 			{Go: "ResumeAfter", JSON: "resume_after", Type: "string", Doc: "ResumeAfter is the provider's rate/usage reset time (RFC3339 string), set\nonly on a billing_paused line whose pause carried it (#591). Kept as the\non-disk string — like TerminalStatus — rather than a typed time.Time so\nthe reader stays a pure decode with no reparse."},
 		},

@@ -31,7 +31,9 @@ func aggregateBranchStats(results []ParallelResult) *pipeline.SessionStats {
 // the aggregated parallel-node stats — otherwise downstream surfaces
 // would render mixed metered+estimated parallel output as fully metered.
 // EstimateSource is carried forward from the first estimated contributor;
-// a later metered branch doesn't clear it.
+// a later metered branch doesn't clear it. Disposition is kept only when
+// every merged session agrees on the same non-empty token (see
+// pipeline.SessionStats.MergeDisposition); disagreement leaves it empty.
 func mergeSessionStats(dst, src *pipeline.SessionStats) {
 	dst.Turns += src.Turns
 	dst.TotalToolCalls += src.TotalToolCalls
@@ -59,4 +61,5 @@ func mergeSessionStats(dst, src *pipeline.SessionStats) {
 			dst.EstimateSource = src.EstimateSource
 		}
 	}
+	dst.MergeDisposition(src.Disposition)
 }

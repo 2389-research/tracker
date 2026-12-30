@@ -193,7 +193,7 @@ func (s *Session) Run(ctx context.Context, userInput string) (result SessionResu
 			result.ToolCacheHits = s.cache.hits
 			result.ToolCacheMisses = s.cache.misses
 		}
-		s.emit(Event{Type: EventSessionEnd, SessionID: s.id})
+		s.emit(Event{Type: EventSessionEnd, SessionID: s.id, Disposition: result.Disposition.String()})
 	}()
 
 	// #427: when resuming from a durable turn snapshot the conversation is

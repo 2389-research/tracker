@@ -113,6 +113,7 @@ func buildSessionStats(r agent.SessionResult) *pipeline.SessionStats {
 		Estimated:        estimated,
 		EstimateSource:   source,
 		BreachVerify:     int(r.BreachVerify),
+		Disposition:      r.Disposition.String(),
 	}
 }
 
