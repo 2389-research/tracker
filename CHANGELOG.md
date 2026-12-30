@@ -96,9 +96,10 @@ interleaved with harness internals.
   With a known milestone range an empty cargo scope now SKIPS the stack (no
   tests run, no names listed), and so does a root stack whose changed `.rs`
   resolve to no `[package]` crate; the whole-workspace fallback applies only
-  when the milestone range is unknown (no base). The deny-by-default verdict
-  then holds: a milestone that authored no test is `NOT-YET-VERIFIABLE`
-  (exit 3), not green. Fixture suite V15 (`lib/verify_test.sh`): an unchanged
+  when the milestone range is unknown (no base). A milestone whose cargo scope
+  contains no crate to test is then `NOT-YET-VERIFIABLE` (exit 3), not green
+  (a milestone that edits a crate which already has tests still scopes to
+  `-p <crate>`). Fixture suite V15 (`lib/verify_test.sh`): an unchanged
   member crate printing real per-test lines stays out of the manifest while
   the changed test-less crate yields exit 3, a green control counts the
   changed crate's own test, and a non-git tree still falls back to the whole
