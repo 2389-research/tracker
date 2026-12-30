@@ -238,6 +238,7 @@ tracker answer 5d82a6d50f15 <span class="flag">--text</span> "shorter title"   <
           <tr><td><code>--allow-init</code></td><td>Latch permitting <code>--git init</code> to initialize a repo in the working directory</td><td>Off</td></tr>
           <tr><td><code>--artifact-dir</code></td><td>Override node state directory <span class="badge">v0.19.0</span>. <code>-r</code> looks the run up here and fails if it is not there, so resume with the same <code>--artifact-dir</code> (and <code>-w</code>) the run used; the printed resume command includes both</td><td>Derived from run</td></tr>
           <tr><td><code>--param</code></td><td>Override workflow <code>vars</code> (repeatable): <code>--param key=value</code> <span class="badge">v0.19.0</span></td><td>&mdash;</td></tr>
+          <tr><td><code>--profile</code></td><td>Preset bundle of run flags: <code>interactive</code> (today&rsquo;s defaults, changes nothing), <code>overnight</code> (no TUI, <code>--autopilot mid</code> gates, <code>--max-wall-time 8h</code>, <code>--sleep-aware-budget</code>), <code>ci</code> (no TUI, <code>--json</code>, <code>--auto-approve</code> gates, <code>--max-wall-time 1h</code>, <code>--fail-on-override</code>). A flag you pass explicitly always wins over the profile, and no profile sets a tool-safety escape hatch or a token/cost cap. See <a href="#profiles">Profiles</a>.</td><td>no profile</td></tr>
           <tr><td><code>--format</code></td><td>Pipeline format override: <code>dip</code> or <code>dot</code></td><td>Auto-detect from extension</td></tr>
           <tr><td><code>--backend</code></td><td>Agent backend: <code>native</code>, <code>claude-code</code>, or <code>acp</code>. An explicit value also overrides <code>backend: auto</code> nodes; <code>auto</code> itself is a node value only (<code>--backend auto</code> is rejected).</td><td><code>native</code></td></tr>
 
@@ -280,6 +281,29 @@ tracker answer 5d82a6d50f15 <span class="flag">--text</span> "shorter title"   <
           <tr><td><code>--help</code></td><td>Common flags only &mdash; the short reference for everyday runs</td><td>&mdash;</td></tr>
           <tr><td><code>--help-all</code></td><td>Full flag reference, grouped by concern (budget, gateway, gates, artifacts, tool safety) <span class="badge">v0.66.0</span></td><td>&mdash;</td></tr>
           <tr><td><code>--version</code></td><td>Show version info</td><td>&mdash;</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ═══ Profiles ═══ -->
+  <section class="glass" id="profiles">
+    <h2>Run <span class="accent">profiles</span></h2>
+    <p class="lead">
+      <code>--profile interactive|overnight|ci</code> bundles the flags each usage mode needs. A flag you pass explicitly always wins over the profile, so <code>tracker wf.dip --profile ci --max-wall-time 30m</code> runs the <code>ci</code> bundle with a 30-minute cap. Precedence, lowest to highest: flag defaults, the workflow&rsquo;s <code>defaults:</code> block, the <code>--profile</code> overlay, then explicit flags. No profile sets a tool-safety escape hatch (<code>--bypass-denylist</code>, <code>--tool-allowlist</code>, <code>--tool-denylist-add</code>, <code>--force-bundle-mismatch</code>) or a token/cost cap (<code>--max-tokens</code>, <code>--max-cost</code>).
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Flag</th><th><code>interactive</code></th><th><code>overnight</code></th><th><code>ci</code></th></tr>
+        </thead>
+        <tbody>
+          <tr><td>TUI</td><td>on (today&rsquo;s default)</td><td><code>--no-tui</code></td><td><code>--no-tui</code></td></tr>
+          <tr><td><code>--json</code></td><td>off</td><td>off</td><td>on</td></tr>
+          <tr><td>Human gates</td><td>human</td><td><code>--autopilot mid</code></td><td><code>--auto-approve</code></td></tr>
+          <tr><td><code>--max-wall-time</code></td><td>0 (no cap)</td><td><code>8h</code></td><td><code>1h</code></td></tr>
+          <tr><td><code>--sleep-aware-budget</code></td><td>off</td><td>on</td><td>off</td></tr>
+          <tr><td><code>--fail-on-override</code></td><td>off</td><td>off</td><td>on</td></tr>
         </tbody>
       </table>
     </div>

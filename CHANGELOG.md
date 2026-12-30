@@ -15,6 +15,23 @@ interleaved with harness internals.
 
 ### Added
 
+- **`--profile` run-flag presets (#463).** `tracker wf.dip --profile
+  interactive|overnight|ci` applies a named bundle of run flags instead of
+  typing five of them. `interactive` is today's default behavior and changes
+  nothing. `overnight` sets `--no-tui`, `--autopilot mid` gates,
+  `--max-wall-time 8h` and `--sleep-aware-budget`. `ci` sets `--no-tui`,
+  `--json`, `--auto-approve` gates, `--max-wall-time 1h` and
+  `--fail-on-override`. A flag you pass explicitly always wins over the
+  profile (`--profile ci --max-wall-time 30m` yields 30m): precedence is flag
+  defaults, the workflow `defaults:` block, the `--profile` overlay, then
+  explicit CLI flags. No profile sets a tool-safety escape hatch
+  (`--bypass-denylist`, `--tool-allowlist`, `--tool-denylist-add`,
+  `--force-bundle-mismatch`) or a token/cost cap (`--max-tokens`,
+  `--max-cost`) — those stay operator decisions or live in the workflow. An
+  unknown profile name is rejected at parse time with the valid values listed.
+  `tracker --help` names the three profiles in one line and `tracker --help-all`
+  prints the full table.
+
 - **Per-workflow/node override for the deterministic restart fail-fast
   (#767).** The K=2 identical-signature restart fail-fast (#753) is now
   overridable with `deterministic_restart_limit: off|<n>` — `off` disables it
