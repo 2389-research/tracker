@@ -76,7 +76,8 @@ if [ "$tool" = go ] && [ "\${1:-}" = list ]; then
   case "\$*" in
     *TestGoFiles*) if [ -f "$STATE/out-go-list-tests" ]; then cat "$STATE/out-go-list-tests"; else echo 1; fi ;;
     *.Deps*)       [ -f "$STATE/out-go-list-deps" ] && cat "$STATE/out-go-list-deps" ;;
-    *)             [ -f "$STATE/rc-go-list" ] && exit "\$(cat "$STATE/rc-go-list")"
+    *)             rc="\$(cat "$STATE/rc-go-list" 2>/dev/null || true)"
+                   if [ -n "\$rc" ] && [ "\$rc" != 0 ]; then exit "\$rc"; fi
                    for a; do case "\$a" in .|./*) echo "\$a" ;; esac; done ;;
   esac
   exit 0

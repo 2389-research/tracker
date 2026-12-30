@@ -199,8 +199,8 @@ $d"
     echo "--- changed Go files are not in any buildable package (testdata/, build-tag-excluded, nested module) — skipping go test for this stack (no package to scope to; a whole-module run would count a prior suite) ---"
     return 0
   fi
-  # shellcheck disable=SC2086  # one ./dir token per line, no globs
   PKGS_TMP=$(mktemp)
+  # shellcheck disable=SC2086  # one ./dir token per line, no globs
   if ! go list -e -f '{{if not .Error}}{{.ImportPath}}{{end}}' $CHANGED_DIRS > "$PKGS_TMP" 2>/dev/null; then
     rm -f "$PKGS_TMP"
     echo "--- go list <changed dirs> failed — cannot scope changed packages; testing ./... ---"
