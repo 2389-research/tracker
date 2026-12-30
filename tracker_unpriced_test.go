@@ -5,6 +5,8 @@ package tracker
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -234,5 +236,47 @@ func TestDoctor_UnpricedModelExclusions(t *testing.T) {
 				t.Errorf("status = %q, want OK", out.Status)
 			}
 		})
+	}
+}
+
+// TestDoctor_PipelineFileUnpricedModelWarning is the end-to-end doctor check:
+// a .dip pinning an unpriced model surfaces the warning in the Pipeline File
+// check's details (not only the append helper).
+func TestDoctor_PipelineFileUnpricedModelWarning(t *testing.T) {
+	workdir := t.TempDir()
+	pf := filepath.Join(workdir, "unpriced.dip")
+	const src = `workflow U
+  goal: "u"
+  start: S
+  exit: E
+  agent S
+    label: "S"
+    model: totally-made-up-model
+    prompt: "hi"
+  agent E
+    label: "E"
+    prompt: "bye"
+  edges
+    S -> E
+`
+	must(t, os.WriteFile(pf, []byte(src), 0o644))
+
+	r, err := Doctor(context.Background(), DoctorConfig{WorkDir: workdir, PipelineFile: pf, ProbeProviders: false})
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	found := false
+	for _, c := range r.Checks {
+		if c.Name != "Pipeline File" {
+			continue
+		}
+		for _, d := range c.Details {
+			if d.Status == CheckStatusWarn && strings.Contains(d.Message, "totally-made-up-model") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("doctor did not warn about the unpriced model; checks = %+v", r.Checks)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/2389-research/tracker/internal/diag"
 	"github.com/2389-research/tracker/llm"
 	"github.com/2389-research/tracker/pipeline"
 )
@@ -26,7 +27,15 @@ type modelPin struct {
 // is no warning to emit or no event handler to carry it.
 func startupWarningOpts(cfg Config, graph *pipeline.Graph, budget pipeline.BudgetLimits) []pipeline.EngineOption {
 	warnings := unpricedCeilingWarnings(budget, graph, cfg.Subgraphs)
-	if len(warnings) == 0 || cfg.EventHandler == nil {
+	if len(warnings) == 0 {
+		return nil
+	}
+	if cfg.EventHandler == nil {
+		// A library caller with no event handler would otherwise see nothing
+		// (the sibling subscription-ceiling warning falls back the same way).
+		for _, msg := range warnings {
+			diag.Warnf("[tracker] %s", msg)
+		}
 		return nil
 	}
 	handler := emitWarningsAfterStart(warnings, cfg.EventHandler, cfg.BundleIdentity)
@@ -64,7 +73,7 @@ func emitWarningsAfterStart(warnings []string, next pipeline.PipelineEventHandle
 // Warn only: never an error. The ceiling stays inert for the model, but the run
 // still starts (CLAUDE.md cost governance; #627 decision on record).
 func unpricedCeilingWarnings(budget pipeline.BudgetLimits, graph *pipeline.Graph, subgraphs map[string]*pipeline.Graph) []string {
-	if budget.MaxCostCents <= 0 {
+	if !dollarCeilingConfigured(budget, graph, subgraphs) {
 		return nil
 	}
 	models := unpricedModelsForGraph(graph)
@@ -79,6 +88,23 @@ func unpricedCeilingWarnings(budget pipeline.BudgetLimits, graph *pipeline.Graph
 		out = append(out, unpricedCeilingWarningMessage(model))
 	}
 	return out
+}
+
+// dollarCeilingConfigured reports whether the run carries any dollar ceiling:
+// the resolved cost-cap budget (CLI --max-cost or the workflow's
+// max_cost_cents), or a positive max_cost_usd on the graph or any node, in
+// this graph or a subgraph. Reuses hasDollarCeiling so this and the sibling
+// subscription-ceiling warning never disagree.
+func dollarCeilingConfigured(budget pipeline.BudgetLimits, graph *pipeline.Graph, subgraphs map[string]*pipeline.Graph) bool {
+	if graph != nil && hasDollarCeiling(budget, graph) {
+		return true
+	}
+	for _, sg := range subgraphs {
+		if sg != nil && hasDollarCeiling(pipeline.BudgetLimits{}, sg) {
+			return true
+		}
+	}
+	return false
 }
 
 // unpricedCeilingWarningMessage is the exact operator wording for one unpriced

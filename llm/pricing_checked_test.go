@@ -33,6 +33,17 @@ func TestIsPricedForProvider(t *testing.T) {
 	if !IsPricedForProvider(OpenAISubscription, "opaque-id") {
 		t.Error("IsPricedForProvider(openai-subscription, opaque) = false, want true ($0 by design)")
 	}
+	// An empty provider behaves like the model-only lookup.
+	if !IsPricedForProvider("", "claude-sonnet-4-5") {
+		t.Error(`IsPricedForProvider("", catalogued) = false, want true`)
+	}
+	if IsPricedForProvider("", "unknown-model-xyz") {
+		t.Error(`IsPricedForProvider("", unknown) = true, want false`)
+	}
+	// A dated snapshot id folds to its base model and is still priced.
+	if !IsPricedForProvider("anthropic", "claude-sonnet-4-5-20250929") {
+		t.Error("IsPricedForProvider(anthropic, dated snapshot) = false, want true (snapshot fold)")
+	}
 }
 
 func TestEstimateCostChecked_KnownModel(t *testing.T) {
