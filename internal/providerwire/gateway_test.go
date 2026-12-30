@@ -44,7 +44,7 @@ func TestResolveProviderBaseURL_ViaConfigArgument(t *testing.T) {
 
 // TestResolveProviderBaseURLWithGateway_ExplicitKindWinsOverEnv asserts the
 // library-API path for Config.GatewayKind: when a non-empty kind is
-// threaded through buildClient → AllProviderConstructors → the resolver,
+// threaded through buildClient → allProviderConstructors → the resolver,
 // the explicit value is used in preference to TRACKER_GATEWAY_KIND. This
 // mirrors how Config.GatewayURL takes precedence over TRACKER_GATEWAY_URL.
 func TestResolveProviderBaseURLWithGateway_ExplicitKindWinsOverEnv(t *testing.T) {

@@ -7,9 +7,12 @@ Gateway** (`cf-aig`, the default) and the **2389 bedrock-gateway Worker**
 appends to `TRACKER_GATEWAY_URL`.
 
 The routing logic and fail-closed contract live in
-[`../../tracker_client.go`](../../tracker_client.go) (`gatewaySuffix`,
-`resolveProviderBaseURLWithGateway`, `ErrGatewayRouteRefused`); the base-URL
-resolution order is documented in [`./llm.md`](./llm.md#base-url-resolution).
+[`../../internal/providerwire/gateway.go`](../../internal/providerwire/gateway.go)
+(`gatewaySuffix`, `ResolveProviderBaseURLWithGateway`, `ErrGatewayRouteRefused`);
+the root façade (`ResolveProviderBaseURL`, `ResolveProviderBaseURLStrict`,
+`GatewayKind`, `ErrGatewayRouteRefused`) stays in
+[`../../tracker_client.go`](../../tracker_client.go); the base-URL resolution
+order is documented in [`./llm.md`](./llm.md#base-url-resolution).
 This page is the operator-facing setup guide.
 
 ## Precedence
@@ -73,7 +76,7 @@ The CLI equivalents are `--gateway-url` and `--gateway-kind`; the library
 equivalents are `Config.GatewayURL` and `Config.GatewayKind`.
 
 Per-provider suffixes under `bedrock` (from `gatewaySuffix` in
-[`../../tracker_client.go`](../../tracker_client.go)) and the request path tracker's native
+[`../../internal/providerwire/gateway.go`](../../internal/providerwire/gateway.go)) and the request path tracker's native
 adapters actually issue against the gateway — useful when debugging the Worker:
 
 | Provider | Suffix | Resulting request path on the gateway |
@@ -212,8 +215,10 @@ Reduce prompt size or break the work into more turns.
 
 - [`./llm.md`](./llm.md#base-url-resolution) — base-URL resolution order and the
   provider adapter wiring.
-- [`../../tracker_client.go`](../../tracker_client.go) — `GatewayKind`, `gatewaySuffix`,
-  `resolveProviderBaseURLWithGateway`, `ResolveProviderBaseURLStrict`,
+- [`../../tracker_client.go`](../../tracker_client.go) — `GatewayKind`,
+  `ResolveProviderBaseURL`, `ResolveProviderBaseURLStrict`,
   `ErrGatewayRouteRefused`.
+- [`../../internal/providerwire/gateway.go`](../../internal/providerwire/gateway.go) —
+  `gatewaySuffix`, `ResolveProviderBaseURLWithGateway`, `ErrGatewayRouteRefused`.
 - `tracker doctor` — preflight gateway routing notes (the "Gateway Routing"
   check).

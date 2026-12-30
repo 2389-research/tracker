@@ -3,7 +3,6 @@
 package tracker
 
 import (
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -45,8 +44,7 @@ func ResolveProviderBaseURL(provider string) string {
 // wrapped). Adapter constructors call this so a misconfigured gateway
 // cannot silently leak requests to public SDK default endpoints.
 func ResolveProviderBaseURLStrict(provider string) (string, error) {
-	base, err := providerwire.ResolveProviderBaseURLWithGateway(provider, "", "")
-	return base, wrapGatewayRouteRefused(err)
+	return providerwire.ResolveProviderBaseURLWithGateway(provider, "", "")
 }
 
 // chatgptBackendURL is where ChatGPT mode sends the bearer: in production,
@@ -147,7 +145,7 @@ func buildClient(provider, gatewayURL string, gatewayKind GatewayKind) (*llm.Cli
 
 	client, err := llm.NewClientFromEnvWith(constructors, extra...)
 	if err != nil {
-		return nil, wrapGatewayRouteRefused(err)
+		return nil, err
 	}
 
 	// LLM transport retries handle transient API errors (rate limits, 5xx).
@@ -193,31 +191,11 @@ const (
 	GatewayKindBedrock GatewayKind = "bedrock"
 )
 
-// ErrGatewayRouteRefused is returned by the strict resolver functions when
-// a gateway URL is configured but the (kind, provider) pair is unsupported
-// or the kind is unknown. Surfacing this as an error prevents the silent
-// SDK-default fallback (e.g. openai-compat defaulting to openrouter.ai)
-// that contradicts the documented fail-closed semantics of #276.
-var ErrGatewayRouteRefused = errors.New("gateway route refused: kind/provider combination unsupported or unknown")
-
-// wrapGatewayRouteRefused makes an error carrying the internal
-// providerwire.ErrGatewayRouteRefused match the exported
-// ErrGatewayRouteRefused sentinel. The root declaration stays the public
-// errors.New value (unchanged exported symbol); Error() and Unwrap() are
-// passed through unchanged.
-func wrapGatewayRouteRefused(err error) error {
-	if err == nil || !errors.Is(err, providerwire.ErrGatewayRouteRefused) {
-		return err
-	}
-	return &gatewayRouteRefusedError{err: err}
-}
-
-// gatewayRouteRefusedError forwards Error()/Unwrap() to the wrapped error and
-// matches the root sentinel under errors.Is.
-type gatewayRouteRefusedError struct{ err error }
-
-func (e *gatewayRouteRefusedError) Error() string { return e.err.Error() }
-func (e *gatewayRouteRefusedError) Unwrap() error { return e.err }
-func (e *gatewayRouteRefusedError) Is(target error) bool {
-	return target == ErrGatewayRouteRefused
-}
+// ErrGatewayRouteRefused is matched by the strict resolver functions when a
+// gateway URL is configured but the (kind, provider) pair is unsupported or
+// the kind is unknown. Surfacing this as an error prevents the silent
+// SDK-default fallback (e.g. openai-compat defaulting to openrouter.ai) that
+// contradicts the documented fail-closed semantics of #276. It is the same
+// sentinel the internal providerwire package returns, so errors.Is matches
+// across the package boundary.
+var ErrGatewayRouteRefused = providerwire.ErrGatewayRouteRefused

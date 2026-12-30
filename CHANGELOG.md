@@ -50,10 +50,11 @@ interleaved with harness internals.
   live with the code they serve: `positiveIntAttr` / `positiveDurationAttr` /
   `boolAttr` → `internal/attrs`, the gateway suffix tables, adapter
   constructors and provider-constructor maps → `internal/providerwire`, and
-  `parseDOTSource` → `pipeline.ParseDOTSource`. No behaviour change and no
-  exported-API change (`tracker.GatewayKind`, `ResolveProviderBaseURL`,
-  `ResolveProviderBaseURLStrict`, `ErrGatewayRouteRefused` and
-  `ResolveBudgetLimits` behave identically).
+  `parseDOTSource` → `pipeline.ParseDOTSource`. No behaviour change and no change
+  to the root `tracker` API surface (`tracker.GatewayKind`,
+  `ResolveProviderBaseURL`, `ResolveProviderBaseURLStrict`,
+  `ErrGatewayRouteRefused` and `ResolveBudgetLimits` behave identically; the one
+  additive export is `pipeline.ParseDOTSource`).
 
 - **The README and the docs homepage show the live TUI (#458).** A recorded run
   (`site/static/tui.gif`, 1200x720, ~7 s) now sits above the fold in both

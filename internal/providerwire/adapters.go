@@ -69,7 +69,7 @@ func NewOpenAICompatAdapter(key, gatewayURL, gatewayKind string) (llm.ProviderAd
 // register: every provider's, or only provider's when it names one. An
 // unknown name is an error.
 func ProviderConstructors(provider, gatewayURL, gatewayKind string) (map[string]func(string) (llm.ProviderAdapter, error), error) {
-	constructors := AllProviderConstructors(gatewayURL, gatewayKind)
+	constructors := allProviderConstructors(gatewayURL, gatewayKind)
 	if provider == "" {
 		return constructors, nil
 	}
@@ -82,12 +82,12 @@ func ProviderConstructors(provider, gatewayURL, gatewayKind string) (map[string]
 	}, nil
 }
 
-// AllProviderConstructors returns the full map of provider constructor functions.
+// allProviderConstructors returns the full map of provider constructor functions.
 // gatewayURL is the explicit gateway root URL (from Config.GatewayURL) and
 // gatewayKind is the matching path-convention selector (from
 // Config.GatewayKind). Both are passed to the adapter constructors so
 // library consumers don't need to mutate os.Environ.
-func AllProviderConstructors(gatewayURL, gatewayKind string) map[string]func(string) (llm.ProviderAdapter, error) {
+func allProviderConstructors(gatewayURL, gatewayKind string) map[string]func(string) (llm.ProviderAdapter, error) {
 	return map[string]func(string) (llm.ProviderAdapter, error){
 		"anthropic":     func(k string) (llm.ProviderAdapter, error) { return NewAnthropicAdapter(k, gatewayURL, gatewayKind) },
 		"openai":        func(k string) (llm.ProviderAdapter, error) { return NewOpenAIAdapter(k, gatewayURL, gatewayKind) },
