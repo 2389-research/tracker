@@ -82,7 +82,7 @@ func parsePipelineSource(source, format string, ref SourceRef) (*pipeline.Graph,
 
 	switch format {
 	case "dot":
-		return parseDOTSource(source)
+		return pipeline.ParseDOTSource(source)
 	case "dip":
 		return parseDIPSource(source, ref)
 	default:
@@ -97,16 +97,6 @@ func detectSourceFormat(source string) string {
 		return "dot"
 	}
 	return "dip"
-}
-
-// parseDOTSource parses a DOT-format pipeline source.
-func parseDOTSource(source string) (*pipeline.Graph, error) {
-	diag.Warnf("WARNING: DOT format is deprecated. Migrate pipelines to .dip format.")
-	graph, err := pipeline.ParseDOT(source)
-	if err != nil {
-		return nil, fmt.Errorf("parse DOT: %w", err)
-	}
-	return graph, nil
 }
 
 // parseDIPSource parses a Dippin-format pipeline source, runs validation and

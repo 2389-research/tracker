@@ -232,7 +232,7 @@ Provider → env key / suffix mapping:
 | `gemini` | `GEMINI_BASE_URL` | `/google-ai-studio` |
 | `openai-compat` | `OPENAI_COMPAT_BASE_URL` | `/compat` |
 
-Per-provider env vars always win. `resolveProviderBaseURLWithGateway` is the inner variant that accepts a `gatewayURL` string argument — used by the `--gateway-url` CLI flag, which sets `TRACKER_GATEWAY_URL` before the LLM client is built.
+Per-provider env vars always win. `providerwire.ResolveProviderBaseURLWithGateway` (in `internal/providerwire/gateway.go`) is the inner variant that accepts a `gatewayURL` string argument — used by the `--gateway-url` CLI flag, which sets `TRACKER_GATEWAY_URL` before the LLM client is built.
 
 The suffix column above is the `cf-aig` (default) gateway kind. `TRACKER_GATEWAY_KIND=bedrock` selects a different suffix map and fails closed on unsupported (kind, provider) pairs via `ErrGatewayRouteRefused`. See [`bedrock-gateway.md`](./bedrock-gateway.md) for the operator setup recipe, both kinds' suffix conventions, and the bedrock caveats.
 

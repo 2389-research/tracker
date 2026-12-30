@@ -60,7 +60,7 @@ func runSimulateCmd(pipelineFile, formatOverride string, w io.Writer) error {
 	// format is always concrete before we reach ValidateSource, so the
 	// library's content-sniff fallback is never exercised from here.
 	//
-	// The DOT deprecation warning is emitted by the library's parseDOTSource
+	// The DOT deprecation warning is emitted by pipeline.ParseDOTSource
 	// (via log.Println) when format == "dot"; we deliberately don't emit
 	// a second warning from the CLI to avoid duplicate stderr lines.
 	var format string

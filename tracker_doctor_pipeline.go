@@ -99,7 +99,7 @@ func loadEmbeddedGraph(info WorkflowInfo) (*pipeline.Graph, error) {
 // usual DOT path.
 func parsePipelineFile(source, pipelineFile string) (*pipeline.Graph, error) {
 	if detectSourceFormat(source) == "dot" {
-		return parseDOTSource(source)
+		return pipeline.ParseDOTSource(source)
 	}
 	return parseDIPSource(source, SourceRef{Path: pipelineFile})
 }

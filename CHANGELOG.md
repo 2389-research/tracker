@@ -64,6 +64,17 @@ interleaved with harness internals.
 
 ### Changed
 
+- **Root-package assembly helpers moved into their owning packages (#450).**
+  The unexported helpers that existed only to decompose the root façade now
+  live with the code they serve: `positiveIntAttr` / `positiveDurationAttr` /
+  `boolAttr` → `internal/attrs`, the gateway suffix tables, adapter
+  constructors and provider-constructor maps → `internal/providerwire`, and
+  `parseDOTSource` → `pipeline.ParseDOTSource`. No behaviour change and no change
+  to the root `tracker` API surface (`tracker.GatewayKind`,
+  `ResolveProviderBaseURL`, `ResolveProviderBaseURLStrict`,
+  `ErrGatewayRouteRefused` and `ResolveBudgetLimits` behave identically; the one
+  additive export is `pipeline.ParseDOTSource`).
+
 - **The README and the docs homepage show the live TUI (#458).** A recorded run
   (`site/static/tui.gif`, 1200x720, ~7 s) now sits above the fold in both
   places: in the README between the intro and Quick Start, and in the

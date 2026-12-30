@@ -30,5 +30,5 @@ sole authority. The still-accurate material that was unique to this page
 accounting caveats, and troubleshooting — was merged into it.
 
 The routing rules themselves live in
-[`../tracker.go`](../tracker.go) (`gatewaySuffix`,
-`resolveProviderBaseURLWithGateway`, `ErrGatewayRouteRefused`).
+[`../internal/providerwire/gateway.go`](../internal/providerwire/gateway.go)
+(`gatewaySuffix`, `ResolveProviderBaseURLWithGateway`, `ErrGatewayRouteRefused`).
