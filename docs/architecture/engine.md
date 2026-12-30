@@ -362,8 +362,9 @@ route at some point.
   `handleExitNode` still call `saveCheckpointWithTag`, since those redirect
   to another node.) The **terminal-halt** paths — `checkStrictFailure`'s
   dead stop, `handleRetryExhausted` with no `fallback_retry_target`, a
-  failed exit node, and an unsatisfied goal gate with no redirect — save
-  through `recordHalt` (#651), which stamps `Checkpoint.HaltedAt` with the
+  failed exit node, an unsatisfied goal gate with no redirect, and the
+  deterministic restart fail-fast abort (`abortDeterministicRestart`, #762) —
+  save through `recordHalt` (#651), which stamps `Checkpoint.HaltedAt` with the
   node the run died at so the next resume can tell "ended here" from
   "was on the way here".
 - **Fail-routing provenance** (#651): whenever the engine routes AWAY from a
