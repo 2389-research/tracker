@@ -214,6 +214,9 @@ type jsonlLogEntry struct {
 	// turns or stopped on a tool — different failure classes that were
 	// previously indistinguishable.
 	FinishReason string `json:"finish_reason,omitempty"`
+	// Disposition is the session's stop-reason token on a session_end line
+	// (#754) — the agent.Disposition.String() value. Empty on other events.
+	Disposition string `json:"disposition,omitempty"`
 
 	// TerminalStatus is the run's authoritative outcome, set on exactly one
 	// event per run ("success", "validation_overridden", "fail",
@@ -239,6 +242,7 @@ func applyAgentEventFields(entry *jsonlLogEntry, evt agent.Event) {
 	entry.TurnNo = evt.Turn
 	entry.ToolInput = evt.ToolInput
 	entry.FinishReason = evt.FinishReason
+	entry.Disposition = evt.Disposition
 	entry.ToolDurationMs = evt.ToolDuration.Milliseconds()
 	entry.ContextUtilization = evt.ContextUtilization
 	entry.CallID = evt.CallID

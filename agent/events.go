@@ -78,9 +78,12 @@ type Event struct {
 	Preview            string
 	ProviderEvent      string
 	FinishReason       string
-	Usage              llm.Usage
-	Metrics            *TurnMetrics
-	ToolDuration       time.Duration
+	// Disposition is the session's stop-reason token on EventSessionEnd (#754)
+	// — agent.Disposition.String(). Empty on every other event type.
+	Disposition  string
+	Usage        llm.Usage
+	Metrics      *TurnMetrics
+	ToolDuration time.Duration
 	// CallID groups every event belonging to one LLM request. Carried from
 	// llm.TraceEvent because the session re-emits every trace event as an
 	// agent llm_* event, and in a normal run that re-emission is the only

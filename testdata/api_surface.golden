@@ -140,6 +140,7 @@ type ActivityEntry.Content field string
 type ActivityEntry.ContextSnapshot field map[string]string
 type ActivityEntry.ContextUpdates field map[string]string
 type ActivityEntry.ContextUtilization field float64
+type ActivityEntry.Disposition field string
 type ActivityEntry.EdgeCondition field string
 type ActivityEntry.EdgeFrom field string
 type ActivityEntry.EdgePriority field string
@@ -494,6 +495,7 @@ type StreamEvent.Content field string
 type StreamEvent.ContextSnapshot field map[string]string
 type StreamEvent.ContextUpdates field map[string]string
 type StreamEvent.ContextUtilization field float64
+type StreamEvent.Disposition field string
 type StreamEvent.EdgeCondition field string
 type StreamEvent.EdgeFrom field string
 type StreamEvent.EdgePriority field string

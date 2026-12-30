@@ -10,6 +10,7 @@ import "github.com/2389-research/tracker/pipeline"
 func aggregateBranchStats(results []ParallelResult) *pipeline.SessionStats {
 	var agg *pipeline.SessionStats
 	var branches []*pipeline.SessionStats
+	var disposition dispositionAggregate
 	for _, r := range results {
 		if r.Stats == nil {
 			continue
@@ -17,7 +18,7 @@ func aggregateBranchStats(results []ParallelResult) *pipeline.SessionStats {
 		if agg == nil {
 			agg = &pipeline.SessionStats{ToolCalls: make(map[string]int)}
 		}
-		mergeSessionStats(agg, r.Stats)
+		mergeSessionStats(agg, r.Stats, &disposition)
 		branches = append(branches, r.Stats)
 	}
 	if agg != nil {
@@ -31,8 +32,10 @@ func aggregateBranchStats(results []ParallelResult) *pipeline.SessionStats {
 // the aggregated parallel-node stats — otherwise downstream surfaces
 // would render mixed metered+estimated parallel output as fully metered.
 // EstimateSource is carried forward from the first estimated contributor;
-// a later metered branch doesn't clear it.
-func mergeSessionStats(dst, src *pipeline.SessionStats) {
+// a later metered branch doesn't clear it. Disposition is kept only when
+// every merged session agrees on the same non-empty token (see
+// dispositionAggregate); disagreement leaves it empty.
+func mergeSessionStats(dst, src *pipeline.SessionStats, disposition *dispositionAggregate) {
 	dst.Turns += src.Turns
 	dst.TotalToolCalls += src.TotalToolCalls
 	dst.InputTokens += src.InputTokens
@@ -59,4 +62,6 @@ func mergeSessionStats(dst, src *pipeline.SessionStats) {
 			dst.EstimateSource = src.EstimateSource
 		}
 	}
+	disposition.merge(dst, src.Disposition)
+	dst.Disposition = disposition.value
 }

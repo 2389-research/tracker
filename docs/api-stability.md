@@ -66,6 +66,14 @@ error to report).
 - **Audit `AuditReport.Status`** is the same open terminal-status string as
   above; classify with the *stable* 3-value `AuditReport.StatusClass`
   (`succeeded` / `failed` / `paused`) rather than switching on `Status`.
+- **Session `disposition`** — `pipeline.SessionStats.Disposition`, and the
+  `disposition` field on `session_end` lines (`Event.Disposition` in the
+  `--json` stream / `activity.jsonl`) — is `completed`, `error`,
+  `empty_response`, `loop_detected`, `node_cost_exceeded`, `no_progress`, or
+  `max_turns` today; `agent.Disposition.String()` returns `unknown` for an
+  unrecognized value, and the token is empty when no native session reported
+  one (claude-code and ACP sessions emit no `session_end`). Classify rather
+  than switching exhaustively.
 - The diagnose `SuggestionKind` and `CheckStatus` families are also open — new
   suggestions/check states land in minors, so handle an unknown value gracefully.
 

@@ -55,6 +55,8 @@ func TestStreamEvent_WireEnvelopeStable(t *testing.T) {
 		// #644 tool_timeout payload. Additive and omitempty.
 		"tool_timeout_ms", "tool_timeout_captured_bytes",
 
+		// #754 session stop-reason token on session_end. Additive and omitempty.
+		"disposition",
 		// #648 jail_degraded payload. Additive and omitempty.
 		"jail_mode", "jail_reason", "jail_declared_globs",
 		// backend_resolved payload (backend: auto). Additive and omitempty.

@@ -58,6 +58,13 @@ type SessionStats struct {
 	// 2=failed. Mirrors agent.BreachVerifyState as an int so the trace JSON is
 	// self-contained. Non-zero only on a turn-limit breach under guard policy.
 	BreachVerify int `json:"breach_verify,omitempty"`
+	// Disposition is the session's stop-reason token (#754) — the
+	// agent.Disposition.String() value ("completed", "error",
+	// "empty_response", "loop_detected", "node_cost_exceeded", "no_progress",
+	// "max_turns"). Populated by buildSessionStats for native sessions only;
+	// on an aggregate it is set only when every contributing session agrees
+	// (the parallel handler's branch aggregate).
+	Disposition string `json:"disposition,omitempty"`
 }
 
 // TraceEntry records the execution of a single pipeline node.
