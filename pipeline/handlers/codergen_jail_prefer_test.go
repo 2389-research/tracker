@@ -89,6 +89,9 @@ func TestConfigureJail_C4_PreferStillRefusesBackend_Rapid(t *testing.T) {
 		cfg := preferCfg(drawValidGlob(rt, "g"))
 		cfg.WorkingDir = "work"
 		cfg.Backend = backend
+		// Isolate G2: a drawn file-scoped glob with bash would trip the G1
+		// #280 refusal before G2 names the backend.
+		cfg.ToolAccess = "none"
 		setup, err := setupJail(&cfg, env, cwd)
 		if err == nil {
 			rt.Fatalf("prefer accepted backend %q, want refuse (out-of-process backends never degrade — #275)", backend)

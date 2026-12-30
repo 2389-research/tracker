@@ -97,8 +97,10 @@ whose metachar placement would make the two tiers disagree (e.g. `work*/**`,
 where the in-process matcher compares the literal prefix `work` but Landlock
 would collapse to the whole anchor — see `validateDoubleStarPlacement` in
 [`../../agent/exec/jail.go`](../../agent/exec/jail.go)). Filename-level
-enforcement for the subprocess tier is fundamentally a kernel gap, tracked as
-follow-up [#280](https://github.com/2389-research/tracker/issues/280).
+enforcement for the subprocess tier is fundamentally a kernel gap; [#280](https://github.com/2389-research/tracker/issues/280)
+closes the policy mismatch by refusing to start a node that declares a
+file-scoped glob while bash is available (see the refusal section in
+[`engine.md`](./engine.md#agent-jail-refusal-and-writable_paths_mode-642-648)).
 
 **Kernel / version requirements:** Landlock ABI **v3**, first available in
 Linux **6.2** (Feb 2023; ABI v3 added `LANDLOCK_ACCESS_FS_TRUNCATE`).
@@ -300,7 +302,11 @@ gate three ways before any agent token is spent:
   list, and malformed globs (absolute, `~`, any `..` segment, brace expansion,
   unsupported `**` placement, metachars before `**`, malformed character
   classes). Escape-flavored failures wrap `ErrPathEscape`; bad-shape failures
-  are plain errors.
+  are plain errors. G1 also refuses a file-scoped glob (a plain file path like
+  `workspace/out.md`, or a leaf wildcard like `workspace/*.md`) when bash is
+  available (`tool_access` unset), because bash is bounded only to the glob's
+  directory ancestor (`workspace/` for `workspace/out.md`) — #280; fix with
+  `tool_access: read_only` / `none` or a directory-scoped glob (`workspace/**`).
 - **G2 — unsupported backend.** `writable_paths` is refused on `claude-code`
   and `acp` (they run out-of-process; tracker cannot apply Landlock to them)
   and on any unknown backend (fail-closed). The check runs both at the

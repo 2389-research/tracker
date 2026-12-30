@@ -64,6 +64,18 @@ interleaved with harness internals.
 
 ### Changed
 
+- **File-scoped `writable_paths` glob + bash now refuses to start (#280).**
+  A glob whose static prefix names a file — a plain path (`workspace/out.md`)
+  or a leaf-segment wildcard (`workspace/*.md`) — was enforced exactly for
+  in-process tools but only bounded bash at its directory ancestor, so a Bash
+  command could write any file under `workspace/`. When a node declares any
+  file-scoped glob while bash is available (`tool_access` unset), session
+  start now refuses with a non-retryable, routable `OutcomeFail` naming the
+  glob and the fix: narrow `tool_access` (`read_only` / `none`) to remove
+  bash, or use a directory-scoped glob (`workspace/**`). Applies in both
+  `writable_paths_mode` values; directory-scoped globs with bash are
+  unchanged. Documented in `CLAUDE.md` and `docs/architecture/engine.md`.
+
 - **Root-package assembly helpers moved into their owning packages (#450).**
   The unexported helpers that existed only to decompose the root façade now
   live with the code they serve: `positiveIntAttr` / `positiveDurationAttr` /

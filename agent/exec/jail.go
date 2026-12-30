@@ -218,6 +218,51 @@ func validateGlobEntry(g string) error {
 	return nil
 }
 
+// IsFileScopedGlob reports whether a validated writable_paths glob is
+// file-scoped: its static prefix names a file rather than a directory, so the
+// two jail tiers disagree. In-process tools enforce the exact glob via
+// openat2, while the Bash subprocess is bounded by Landlock only to the
+// directory ancestor of the glob's static prefix (e.g. workspace/out.md →
+// workspace/, granting bash write access to every file under workspace/). The
+// G1 authoring gate refuses such a glob whenever bash is available (#280).
+//
+// A glob is file-scoped unless it explicitly names a directory:
+//   - a trailing "/" (e.g. "dir/") is directory-scoped;
+//   - any "**" segment is directory-scoped ("**", "prefix/**", "**/suffix",
+//     "prefix/**/suffix");
+//   - everything else is file-scoped: plain file paths ("workspace/out.md",
+//     "out.md") and leaf-segment wildcards ("workspace/*.md", "*.md").
+//     Metachars in a non-leaf segment without "**" (e.g. "w*/out.md") are
+//     classified file-scoped too, fail-closed.
+//
+// The glob must already pass validateGlobEntry; callers invoke this inside
+// the G1 authoring gate after ValidateWritablePaths.
+func IsFileScopedGlob(g string) bool {
+	if strings.HasSuffix(g, "/") {
+		return false
+	}
+	for _, seg := range strings.Split(g, "/") {
+		if strings.Contains(seg, "**") {
+			return false
+		}
+	}
+	return true
+}
+
+// GlobStaticPrefixDir returns the directory ancestor of the glob's static
+// prefix relative to the session anchor ("." means the anchor itself). The
+// static prefix is everything before the first glob metachar; its parent
+// directory is what Landlock can grant for a Bash subprocess. Shared by the
+// Linux Landlock rule builder (landlockDirForGlob) and the #280 refusal
+// message so both describe the same bound.
+func GlobStaticPrefixDir(g string) string {
+	prefix := g
+	if idx := strings.IndexAny(g, "*?[{"); idx >= 0 {
+		prefix = g[:idx]
+	}
+	return path.Dir(prefix)
+}
+
 // isWindowsAbsolute matches `C:\foo` or `\\share\foo` shapes build-OS-independently.
 func isWindowsAbsolute(s string) bool {
 	if len(s) >= 2 && s[1] == ':' && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) {

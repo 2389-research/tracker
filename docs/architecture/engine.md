@@ -1110,7 +1110,8 @@ classes:
 
 - **G1 authoring** — invalid `working_dir`, malformed globs (absolute / `~` /
   parent-escape / **any brace usage** / unsupported doublestar / malformed
-  character classes).
+  character classes), and a file-scoped glob while bash is available (#280,
+  below).
 - **G2 backend** — backend ∈ {claude-code, acp, unknown}, plus the
   dispatcher-layer `backend: claude-code` / `acp` type check in
   `CodergenHandler.Execute` (out-of-process; tracker cannot apply Landlock to
@@ -1124,6 +1125,27 @@ host-capability check re-hits the same probe; a `fallback_target` /
 `when ctx.outcome = fail` edge can escalate it once. The handler's
 `Outcome.FailureReason` rides on the node's `stage_failed` events as `Err` so
 the TUI line and `tracker diagnose` show the cause.
+
+**File-scoped glob + bash refuses to start (#280).** For a file-scoped
+`writable_paths` glob — a plain file path (`workspace/out.md`) or a path whose
+metacharacters are only in the leaf segment (`workspace/*.md`), classified by
+`execpkg.IsFileScopedGlob` — the two tiers disagree: in-process tools enforce
+the exact glob via `openat2`, while the Bash subprocess is bounded by Landlock
+only to the directory ancestor of the glob's static prefix. Worked example:
+`writable_paths: workspace/out.md` bounds bash to `workspace/`, so bash can
+write any file under `workspace/` — broader than the declared policy. When ANY
+glob on the node is file-scoped AND bash is available to the agent (the #258
+`agent.SessionConfig.IsToolAccessRestricted` predicate: `tool_access` unset;
+`allowed_tools`/`disallowed_tools` are claude-code-only and do not remove bash
+on native), the G1 authoring gate refuses session start in **both**
+`writable_paths_mode` values, with a message naming the glob, its directory
+ancestor bound, and the fix: narrow `tool_access` (`read_only` / `none`) to
+remove bash, or declare a directory-scoped glob (`workspace/**`).
+Directory-scoped globs (`workspace/**`, `.ai/sprints/**`, `dir/`) with bash are
+unchanged; a file-scoped glob with bash removed from `tool_access` is accepted.
+A mixed list (directory glob + file glob) still refuses because the file glob
+widens bash. The classifier covers plain paths and leaf wildcards only; `**`
+shapes and trailing `/` are directory-scoped.
 
 **`writable_paths_mode: require|prefer` (#648; default `require`,
 unchanged).** A typed agent-node field since dippin-lang v0.75.0

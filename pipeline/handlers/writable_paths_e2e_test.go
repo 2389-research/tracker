@@ -416,9 +416,12 @@ func TestInProcessWriteEnforcesExactGlob(t *testing.T) {
 	}
 	env := execpkg.NewLocalEnvironment(anchor)
 	cfg := agent.SessionConfig{
-		WorkingDir:       anchor,
-		WritablePaths:    []string{"workspace/allowed.md"},
+		WorkingDir:    anchor,
+		WritablePaths: []string{"workspace/allowed.md"},
+		// #280: a file-scoped glob is refused while bash is available; this
+		// test exercises only the in-process (openat2) exact-glob tier.
 		WritablePathsSet: true,
+		ToolAccess:       "none",
 		Backend:          "native",
 	}
 	if _, err := configureJail(&cfg, env, anchor); err != nil {

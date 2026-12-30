@@ -93,8 +93,10 @@ func configureJail(cfg *agent.SessionConfig, env *execpkg.LocalEnvironment, proc
 // Refusal gates (per spec § 8.4), checked in this order (spec C10):
 //
 //	G1. ValidateWritablePaths returns an error (covers bad working_dir, bad
-//	    globs, empty list — Task 8 unifies all three classes). AUTHORING:
-//	    refuses in both modes.
+//	    globs, empty list — Task 8 unifies all three classes), OR any glob is
+//	    file-scoped while bash is available to the agent (#280 — the Bash tier
+//	    would be broader than the declared glob). AUTHORING: refuses in both
+//	    modes.
 //	G2. Backend is claude-code or acp (out-of-process; jail can't enforce)
 //	    OR unknown (fail-closed). BACKEND: refuses in both modes.
 //	G3. ProbeLandlock fails (non-Linux, Landlock ABI < 3 i.e. kernel < 6.2,
@@ -119,6 +121,13 @@ func setupJail(cfg *agent.SessionConfig, env *execpkg.LocalEnvironment, processC
 	// G1: validate the working_dir + glob shape. Catches empty list, malformed
 	// glob, working_dir escape — all three classes per Task 8.
 	if err := execpkg.ValidateWritablePaths(cfg.WorkingDir, cfg.WritablePaths, processCwd); err != nil {
+		return jailSetup{}, fmt.Errorf("writable_paths validation failed: %w", err)
+	}
+
+	// G1 (authoring, both modes): a file-scoped glob + bash would silently
+	// grant the Bash subprocess write access to the glob's whole directory
+	// ancestor (#280). Refuse rather than widen the declared policy.
+	if err := refuseFileScopedGlobWithBash(cfg); err != nil {
 		return jailSetup{}, fmt.Errorf("writable_paths validation failed: %w", err)
 	}
 
@@ -149,6 +158,49 @@ func setupJail(cfg *agent.SessionConfig, env *execpkg.LocalEnvironment, processC
 
 	installEnforcedJail(env, anchor, globs)
 	return jailSetup{Enabled: true}, nil
+}
+
+// bashAvailable reports whether the agent session described by cfg will have
+// the bash tool registered. It reuses the #258 tool-access predicate that the
+// native session's builtInToolsForConfig gate applies
+// (agent.SessionConfig.IsToolAccessRestricted): any non-empty tool_access
+// disables every built-in tool (fail-closed, typos included), so bash is
+// unavailable under read_only, none, or an unrecognized value. The
+// claude-code-only allowed_tools / disallowed_tools attrs are not read by the
+// native tool registry (and claude-code is refused at G2 anyway), and
+// allowed_tools only pre-approves calls (#676), so neither removes bash on a
+// jailed node.
+func bashAvailable(cfg *agent.SessionConfig) bool {
+	return !cfg.IsToolAccessRestricted()
+}
+
+// refuseFileScopedGlobWithBash is the #280 G1 authoring refusal: if any
+// writable_paths glob is file-scoped and bash is available to the agent, the
+// session must not start. Landlock bounds the Bash subprocess only to the
+// directory ancestor of the glob's static prefix, so a file-scoped glob
+// would let bash write every file in that directory — broader than the
+// declared glob policy. Refuses in both writable_paths_mode values (authoring
+// errors never degrade).
+func refuseFileScopedGlobWithBash(cfg *agent.SessionConfig) error {
+	if !bashAvailable(cfg) {
+		return nil
+	}
+	for _, g := range cfg.WritablePaths {
+		if !execpkg.IsFileScopedGlob(g) {
+			continue
+		}
+		ancestor := execpkg.GlobStaticPrefixDir(g)
+		ancestorLabel := ancestor + "/"
+		dirGlobExample := ancestor + "/**"
+		if ancestor == "." {
+			ancestorLabel = "the session anchor (.)"
+			dirGlobExample = "**"
+		}
+		return fmt.Errorf(
+			"writable_paths glob %q is file-scoped, but bash is available on this node: the Bash subprocess is bounded by Landlock only to the directory ancestor of the glob's static prefix (%s), not to the glob itself — e.g. workspace/out.md grants bash write access to all of workspace/. Fix: remove bash by narrowing tool_access (e.g. tool_access: read_only or tool_access: none), or use a directory-scoped glob (e.g. %q) (#280)",
+			g, ancestorLabel, dirGlobExample)
+	}
+	return nil
 }
 
 // refuseUnsupportedJailBackend is gate G2. claude-code and acp run
