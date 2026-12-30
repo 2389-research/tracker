@@ -23,9 +23,9 @@ const deterministicRestartLimit = 2
 const maxFailureSignatureLen = 200
 
 // DeterministicRestartError is the typed terminal failure (#753) returned when
-// a loop restart would repeat the same failure signature
-// deterministicRestartLimit consecutive times. Hosts can detect it with
-// errors.As; Error() is the operator-facing reason.
+// a loop restart would repeat the same failure signature the resolved limit K
+// consecutive times (#767). Hosts can detect it with errors.As; Error() is the
+// operator-facing reason.
 type DeterministicRestartError struct {
 	Target    string
 	Signature string

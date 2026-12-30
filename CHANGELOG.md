@@ -23,7 +23,9 @@ interleaved with harness internals.
   after n identical restarts aborts, error `... repeated n times`). Resolved
   from the restart target node's attr, then the routing node's attr (where a
   `.dip` agent `params:` block sits when the loop header is a tool node), then
-  the graph-level attr, defaulting to K=2. Values are validated fail-closed
+  the graph-level attr (`Graph.Attrs`: DOT/programmatic callers; dippin has no
+  typed `defaults` field yet, so a `.dip` workflow uses the node `params:`),
+  defaulting to K=2. Values are validated fail-closed
   (`Validate` and the dippin adapter reject anything but `off` or a canonical
   positive integer; the engine fails the run on an invalid value rather than
   defaulting).

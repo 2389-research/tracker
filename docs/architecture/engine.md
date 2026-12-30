@@ -971,7 +971,10 @@ per-target tracker is keyed by), then the routing node's attr (the back-edge
 source — a `.dip` agent `params:` block exists only on agent / parallel /
 fan-in nodes, so a tool loop header's override is authored on the node that
 loops back), then the graph-level attr, then the default K=2
-(`restartLimitFor`, `pipeline/restart_limit.go`). Values are validated
+(`restartLimitFor`, `pipeline/restart_limit.go`). The graph-level attr lives on
+`Graph.Attrs` (DOT-parsed, programmatic and library callers); dippin-lang has
+no typed `defaults` field for it yet, so a `.dip` workflow sets the override on
+the restart-target (or routing) node's `params:` block. Values are validated
 fail-closed — exactly `off` or a canonical positive integer, no trim, sign,
 leading zero, or case variant: `Validate` (`validateDeterministicRestartLimit`)
 rejects a bad graph or node value, the dippin adapter rejects a bad `params:`
