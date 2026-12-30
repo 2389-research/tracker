@@ -45,6 +45,16 @@ interleaved with harness internals.
 
 ### Fixed
 
+- **Every configured `deterministic_restart_limit` is validated, not only the
+  one precedence selects (#775).** A valid higher-precedence value used to hide
+  an unparseable lower-precedence one: a restart-target node with
+  `deterministic_restart_limit: off` plus a graph-level `soon` resolved to
+  `off` without ever parsing `soon`, so a run that skipped `Validate` burned
+  the full `max_restarts` budget instead of failing closed. The engine now
+  parses the graph attr and both node candidates before applying precedence, so
+  an invalid value anywhere fails the run at the first restart with the same
+  `invalid deterministic_restart_limit` error.
+
 - **Deterministic restart fail-fast counts alternating failing nodes (#768).**
   The consecutive-identical-restart tracker compared the whole
   `<nodeID>: <detail>` signature, so a two-node loop whose nodes alternated

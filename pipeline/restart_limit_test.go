@@ -171,6 +171,20 @@ func TestEngineDeterministicRestartLimitInvalidFailsClosed(t *testing.T) {
 		{"graph attr", func(g *Graph) { g.Attrs[AttrDeterministicRestartLimit] = "soon" }},
 		{"target node attr", func(g *Graph) { g.Nodes["a"].Attrs[AttrDeterministicRestartLimit] = "0" }},
 		{"routing node attr", func(g *Graph) { g.Nodes["check"].Attrs[AttrDeterministicRestartLimit] = "Off" }},
+		// #775: a valid higher-precedence value must not hide an invalid one
+		// on a lower-precedence tier.
+		{"valid target hides invalid graph", func(g *Graph) {
+			g.Nodes["a"].Attrs[AttrDeterministicRestartLimit] = DeterministicRestartOff
+			g.Attrs[AttrDeterministicRestartLimit] = "soon"
+		}},
+		{"valid target hides invalid routing node", func(g *Graph) {
+			g.Nodes["a"].Attrs[AttrDeterministicRestartLimit] = DeterministicRestartOff
+			g.Nodes["check"].Attrs[AttrDeterministicRestartLimit] = "soon"
+		}},
+		{"valid routing node hides invalid graph", func(g *Graph) {
+			g.Nodes["check"].Attrs[AttrDeterministicRestartLimit] = DeterministicRestartOff
+			g.Attrs[AttrDeterministicRestartLimit] = "soon"
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

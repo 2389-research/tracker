@@ -64,7 +64,14 @@ func (n *Node) DeterministicRestartLimit() (cfg DeterministicRestartLimitConfig,
 // (the back-edge source — a .dip `params:` block exists only on agent /
 // parallel / fan-in nodes, so a tool loop header's override is authored on the
 // node that loops back), then the graph-level attr, then the #753 default K=2.
+//
+// Every configured tier is validated before precedence is applied (#775): a
+// valid higher-precedence value must not hide an unparseable lower-precedence
+// one, which would leave an invalid configuration running to max_restarts.
 func (e *Engine) restartLimitFor(restartTarget, routingNode string) (DeterministicRestartLimitConfig, error) {
+	if err := e.validateConfiguredRestartLimits(restartTarget, routingNode); err != nil {
+		return DeterministicRestartLimitConfig{}, err
+	}
 	for _, id := range []string{restartTarget, routingNode} {
 		cfg, ok, err := e.nodeRestartLimit(id)
 		if err != nil {
@@ -75,6 +82,29 @@ func (e *Engine) restartLimitFor(restartTarget, routingNode string) (Determinist
 		}
 	}
 	return e.graphRestartLimit()
+}
+
+// validateConfiguredRestartLimits reports the first configured-and-invalid
+// deterministic_restart_limit value across every tier that can supply one: the
+// graph attr, the restart-target node and the routing node (#775). Nodes that
+// do not set the attr are skipped, and a node named in both roles is checked
+// once. The error is the same fail-closed error a caller that reaches
+// resolution would see.
+func (e *Engine) validateConfiguredRestartLimits(restartTarget, routingNode string) error {
+	if _, err := e.graphRestartLimit(); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, 2)
+	for _, id := range []string{restartTarget, routingNode} {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if _, _, err := e.nodeRestartLimit(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nodeRestartLimit returns nodeID's #767 override; ok is false when the node
