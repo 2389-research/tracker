@@ -95,6 +95,16 @@ interleaved with harness internals.
 
 ### Fixed
 
+- **The deterministic restart fail-fast abort preserves WIP and records the
+  halt (#762).** `handleLoopRestart`'s `DeterministicRestartError` abort branch
+  mirrored the legacy `max restarts` exit without `commitWIPBeforeRouting` or
+  `recordHalt`, so the saved checkpoint had an empty `HaltedAt` with both loop
+  nodes completed, and `tracker -r` skipped the failed routing node instead of
+  re-entering it. The abort now preserves uncommitted work (hard-escalating an
+  unrecoverable preserve failure, like `terminalFailureHalt`), records
+  `HaltedAt` at the failed routing node, and keeps the same emitFailed /
+  `OutcomeFail` / `*DeterministicRestartError` result.
+
 - **`build_product` / superspec: a Go milestone with no changed `.go` files is
   no longer tested whole (#758).** The Go mirror of #726: in milestone mode
   `go_scope_targets` fell back to `go test ./...` when the milestone range had

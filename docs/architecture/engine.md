@@ -947,7 +947,10 @@ detail keeps the legacy budget). Once `deterministicRestartLimit` (2)
 consecutive restarts carry the same signature, the next identical failure
 aborts with a typed `DeterministicRestartError`
 (`deterministic failure: <signature> repeated 2 times`) and `OutcomeFail`
-without spending the rest of `max_restarts`. A different signature resets the
+without spending the rest of `max_restarts`. Like `terminalFailureHalt` it
+preserves uncommitted WIP (#302) and records the halt (`HaltedAt` at the failed
+routing node), so `tracker -r` re-enters that node instead of skipping it as
+completed (#762). A different signature resets the
 consecutive count; a restart with no failure signature (a success-driven
 progress loop such as `MarkMilestoneDone -> PickNextMilestone`) clears it, so
 milestone and review-fix loops that make progress never trip the fail-fast.

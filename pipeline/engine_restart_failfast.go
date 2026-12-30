@@ -238,10 +238,7 @@ func (e *Engine) handleLoopRestart(s *runState, nextTo string, traceEntry *Trace
 	// Deterministic fail-fast (#753): abort before spending the rest of the
 	// budget when this restart repeats the same failure signature K times.
 	if derr := e.trackRestartFailureSignature(s, restartTarget, traceEntry.NodeID); derr != nil {
-		e.emitFailed(s, derr.Error(), derr)
-		e.saveCheckpoint(s.cp, s.pctx, s.runID)
-		s.trace.EndTime = time.Now()
-		return "", false, s.result(OutcomeFail), derr
+		return e.abortDeterministicRestart(s, traceEntry, derr)
 	}
 
 	// targetRestarts is this loop's own attempt count (the meaningful "N/max"
@@ -281,4 +278,29 @@ func (e *Engine) handleLoopRestart(s *runState, nextTo string, traceEntry *Trace
 	s.cp.CurrentNode = restartTarget
 	e.saveCheckpoint(s.cp, s.pctx, s.runID)
 	return restartTarget, true, nil, nil
+}
+
+// abortDeterministicRestart is handleLoopRestart's #753 terminal tail: it takes
+// the same never-lose-work and halt-persistence steps as terminalFailureHalt
+// (#762). Without them the checkpoint left the routing node completed with an
+// empty HaltedAt, so `tracker -r` skipped the failed node instead of
+// re-entering it. Preserves uncommitted WIP, hard-escalates an unrecoverable
+// preserve failure (#423), emits the typed failure, records the halt (which
+// also persists the checkpoint) and returns the OutcomeFail result with derr
+// as the run error.
+func (e *Engine) abortDeterministicRestart(s *runState, traceEntry *TraceEntry, derr *DeterministicRestartError) (string, bool, *EngineResult, error) {
+	nodeID := traceEntry.NodeID
+	preserveErr := e.commitWIPBeforeRouting(s, nodeID, traceEntry)
+	// advanceToNextNode already appended this node's trace entry, so mirror
+	// the recorded ref onto it (same as handleNodeError, #302).
+	if traceEntry.WIPRef != "" && len(s.trace.Entries) > 0 {
+		s.trace.Entries[len(s.trace.Entries)-1].WIPRef = traceEntry.WIPRef
+	}
+	workPreserveFailed := e.escalateWorkPreserve(s, nodeID, preserveErr)
+	e.emitFailed(s, derr.Error(), derr)
+	e.recordHalt(s, nodeID) // #651: resume re-enters the failed routing node
+	s.trace.EndTime = time.Now()
+	res := s.result(OutcomeFail)
+	res.WorkPreserveFailed = workPreserveFailed
+	return "", false, res, derr
 }

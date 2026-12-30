@@ -101,6 +101,62 @@ func TestEngineDeterministicRestartAbortsAfterTwoIdenticalRestarts(t *testing.T)
 	}
 }
 
+// TestEngineDeterministicRestartAbortRecordsHaltForResume (#762): the
+// deterministic abort writes HaltedAt at the failed routing node and the
+// resume re-enters that node instead of skipping it as previously completed.
+func TestEngineDeterministicRestartAbortRecordsHaltForResume(t *testing.T) {
+	g := deterministicRestartLoopGraph("5")
+	cpPath := filepath.Join(t.TempDir(), "cp.json")
+
+	var mu sync.Mutex
+	var visits []string
+	checkFails := true
+	reg := newTestRegistry()
+	reg.Register(&testHandler{
+		name: "conditional",
+		executeFn: func(ctx context.Context, node *Node, pctx *PipelineContext) (Outcome, error) {
+			mu.Lock()
+			visits = append(visits, node.ID)
+			fail := checkFails
+			mu.Unlock()
+			if fail {
+				return Outcome{
+					Status:         OutcomeFail,
+					FailureReason:  "exit 1: tests red",
+					ContextUpdates: map[string]string{"outcome": "fail"},
+				}, nil
+			}
+			return Outcome{Status: OutcomeSuccess, ContextUpdates: map[string]string{"outcome": "success"}}, nil
+		},
+	})
+
+	_, err := NewEngine(g, reg, WithCheckpointPath(cpPath)).Run(context.Background())
+	var derr *DeterministicRestartError
+	if !errors.As(err, &derr) {
+		t.Fatalf("err = %v (%T), want *DeterministicRestartError", err, err)
+	}
+	cp := loadCP(t, cpPath)
+	if cp.CurrentNode != "check" || cp.HaltedAt != "check" {
+		t.Fatalf("abort checkpoint: CurrentNode=%q HaltedAt=%q, want check/check", cp.CurrentNode, cp.HaltedAt)
+	}
+
+	mu.Lock()
+	checkFails = false
+	visits = nil
+	mu.Unlock()
+
+	res, err := NewEngine(g, reg, WithCheckpointPath(cpPath)).Run(context.Background())
+	if err != nil || res == nil || res.Status != OutcomeSuccess {
+		t.Fatalf("resume must succeed: err=%v status=%v visits=%v", err, statusOf(res), visits)
+	}
+	mu.Lock()
+	got := append([]string(nil), visits...)
+	mu.Unlock()
+	if len(got) != 1 || got[0] != "check" {
+		t.Errorf("resume visits = %v, want [check] (re-enter the failed routing node, not skip it as completed)", got)
+	}
+}
+
 // TestEngineChangingFailureSignatureUsesFullRestartBudget pins the other half
 // of #753: when each retry fails differently, the loop keeps the whole
 // max_restarts budget and trips the ceiling exactly as before.
