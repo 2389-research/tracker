@@ -128,6 +128,16 @@ func TestParseFlags_ProfileExplicitFlagWins(t *testing.T) {
 	if wh.webhookURL != "https://example.test/gate" {
 		t.Errorf("webhookURL: got %q", wh.webhookURL)
 	}
+
+	// --autopilot-model is a modifier of the profile's --autopilot, not a
+	// competing gate strategy: the profile still supplies the persona.
+	model, err := parseFlags([]string{"tracker", "run.dip", "--profile", "overnight", "--autopilot-model", "test-model"})
+	if err != nil {
+		t.Fatalf("--profile overnight --autopilot-model must not error: %v", err)
+	}
+	if model.autopilot != "mid" || model.autopilotModel != "test-model" {
+		t.Errorf("autopilot/model: want mid/test-model, got %q/%q", model.autopilot, model.autopilotModel)
+	}
 }
 
 // TestParseFlags_ProfileInvalid rejects an unknown profile and names the valid
@@ -175,7 +185,8 @@ func TestProfilesSetNoEscapeHatchOrCostCap(t *testing.T) {
 }
 
 // TestProfilesTableMatchesLookup keeps the ordered name list and the lookup
-// function in agreement, and that every name is help-documented.
+// function in agreement. Help documentation is pinned by
+// TestHelpDocumentsProfiles.
 func TestProfilesTableMatchesLookup(t *testing.T) {
 	for _, want := range []string{"interactive", "overnight", "ci"} {
 		if _, ok := lookupProfile(want); !ok {

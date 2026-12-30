@@ -142,9 +142,11 @@ func applyProfileOverlay(cfg *runConfig, set map[string]bool) {
 // operator named a gate strategy themselves. --gates console/pause and
 // --webhook-url are mutually exclusive with the automation flags, so an
 // explicit one of those must win over the profile's --autopilot /
-// --auto-approve rather than turning into a parse-time conflict.
+// --auto-approve rather than turning into a parse-time conflict. An explicit
+// --autopilot-model is a modifier of the profile's --autopilot, not a
+// competing strategy, so the profile still supplies the persona it pairs with.
 func applyProfileGateOverlay(cfg *runConfig, set map[string]bool, spec profileSpec) {
-	if set["autopilot"] || set["auto-approve"] || set["autopilot-model"] ||
+	if set["autopilot"] || set["auto-approve"] ||
 		set["webhook-url"] || set["gates"] {
 		return
 	}
