@@ -32,7 +32,11 @@
 #   V14 milestone-scoped `cargo test -p <crate>` (tracker-runner #901): the
 #      crates owning the .rs files changed since the base in the worktree
 #      (edits, untracked, deletions); [package] name parsing; virtual-root
-#      change → whole workspace; --final → whole workspace
+#      change or nothing changed → cargo stack skipped (no prior-suite green,
+#      #726); --final → whole workspace
+#   V15 #726: an UNCHANGED cargo member crate's stack is skipped (not run as
+#      the whole workspace) so a test-less milestone cannot green on the
+#      prior suite; unknown range still falls back to the whole workspace
 #   R1-R4 real go: uncommitted+untracked scope, reverse deps, non-package
 #      filter, -skip anchoring semantics
 set -uo pipefail
@@ -371,9 +375,14 @@ Tests:       1 passed, 1 total"
 verify
 check "V11 npm named: no names-unavailable" "no" "$(grep -q '^# names-unavailable' "$MANIFEST" && echo yes || echo no)"
 reset_rc; rm -f "$WORK/package.json"
-touch "$WORK/Cargo.toml"
+# A [package] manifest plus a changed .rs in milestone scope (#726: with a
+# known/empty-tree base a cargo stack with nothing changed is SKIPPED, so
+# the reporter fixtures need a crate to run — V15 covers the skip).
+printf '[package]\nname = "fixture"\nversion = "0.1.0"\n' > "$WORK/Cargo.toml"
+mkdir -p "$WORK/src"; echo 'pub fn fixture() {}' > "$WORK/src/lib.rs"
 verify
 check "V11 cargo default: exit 0"         "0" "$VRC"
+check "V11 cargo scoped run"             "yes" "$(argv_has "cargo${TAB}test${TAB}-p${TAB}fixture")"
 set_out cargo test "running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
@@ -406,7 +415,7 @@ check "V11 cargo manifest: stack header"  "yes" "$(grep -q '^# executed tests (s
 set_out cargo test "test result: ok. 2 passed; 0 failed"
 verify
 check "V11 cargo summary w/o test lines: exit 3" "3" "$VRC"
-reset_rc; rm -f "$WORK/Cargo.toml"
+reset_rc; rm -f "$WORK/Cargo.toml"; rm -rf "$WORK/src"
 
 # V14. Milestone-scoped `cargo test` (tracker-runner #901): a two-crate
 #      workspace (virtual root) at a committed base. Only the crates whose
@@ -414,8 +423,10 @@ reset_rc; rm -f "$WORK/Cargo.toml"
 #      scope: uncommitted edits, untracked new files, deletions — become
 #      `-p <name>` args; the name is parsed from the nearest ancestor
 #      Cargo.toml's [package] (quotes, comments, a `name =` in another
-#      table). A change under the bare virtual root resolves to no package →
-#      whole workspace with a note; --final is always the whole workspace.
+#      table). A KNOWN range with no changed .rs, or changed .rs that resolve
+#      to no crate (bare virtual root), SKIPS the stack (#726) — the
+#      whole-workspace fallback would count a prior suite; --final is always
+#      the whole workspace.
 mkdir -p "$WORK/crates/core/src" "$WORK/crates/featurex/src"
 printf '[workspace]\nmembers = ["crates/core", "crates/featurex"]\n# name = "not-a-package"\n' > "$WORK/Cargo.toml"
 printf '[package.metadata.docs]\nall-features = true\n[package]\nname="core"\nversion = "0.1.0"\n[dependencies]\nname = "wrong"\n' > "$WORK/crates/core/Cargo.toml"
@@ -426,9 +437,9 @@ echo 'fn main() {}' > "$WORK/build.rs"
 G add -A; G commit -q -m rust-base
 G rev-parse HEAD > "$WORK/.ai/build/milestone-start-sha"
 verify
-check "V14 nothing changed: exit 0"       "0" "$VRC"
-check "V14 nothing changed: whole workspace" "yes" "$(argv_has "cargo${TAB}test")"
-check "V14 nothing changed: note"         "yes" "$(vhas 'no changed Rust files in milestone range — testing the whole workspace')"
+check "V14 nothing changed: exit 3"       "3" "$VRC"
+check "V14 nothing changed: no cargo test" "no"  "$(argv_has "cargo${TAB}test")"
+check "V14 nothing changed: skip note"   "yes" "$(vhas 'no changed Rust files in milestone range — skipping cargo test')"
 # An UNCOMMITTED edit in featurex scopes to featurex only (core untouched).
 echo 'pub fn fx2() {}' >> "$WORK/crates/featurex/src/lib.rs"
 verify
@@ -451,13 +462,14 @@ verify
 check "V14 deletion scopes its crate"     "yes" "$(argv_has "cargo${TAB}test${TAB}-p${TAB}core")"
 G reset -q HEAD -- crates/core/src/lib.rs; G checkout -q crates/core/src/lib.rs
 # A change under the bare virtual root (no [package] anywhere above it)
-# resolves to no crate → whole workspace, with the note.
+# resolves to no crate: with a KNOWN milestone range there is nothing to
+# scope to, so the stack is SKIPPED — a whole-workspace run would count the
+# prior suite (#726). Nothing ran → NOT-YET-VERIFIABLE, never green.
 echo '// touched' >> "$WORK/build.rs"
 verify
-check "V14 virtual root: exit 0"          "0" "$VRC"
-check "V14 virtual root: whole workspace" "yes" "$(argv_has "cargo${TAB}test")"
-check "V14 virtual root: no -p"           "no"  "$(chas ' -p ')"
-check "V14 virtual root: note"            "yes" "$(vhas 'changed Rust files belong to no [package] crate (virtual-manifest root?) — testing the whole workspace')"
+check "V14 virtual root: exit 3"          "3" "$VRC"
+check "V14 virtual root: no cargo test"   "no"  "$(argv_has "cargo${TAB}test")"
+check "V14 virtual root: skip note"      "yes" "$(vhas 'changed Rust files belong to no [package] crate (virtual-manifest root?) — skipping cargo test')"
 G checkout -q build.rs
 # --final: whole workspace even with a scoped change pending.
 echo 'pub fn fx3() {}' >> "$WORK/crates/featurex/src/lib.rs"
@@ -472,6 +484,88 @@ rm -f "$WORK/.ai/build/milestone-start-sha"
 verify
 check "V14 empty-tree base: both crates"  "yes" "$(argv_has "cargo${TAB}test${TAB}-p${TAB}core${TAB}-p${TAB}featurex")"
 G rm -rq crates build.rs Cargo.toml; G commit -q -m rust-gone
+reset_rc
+
+# V15. #726: a test-less milestone must not green on an UNCHANGED member
+#      crate's prior suite. A cargo workspace where milestone 2 edits ONLY
+#      crates/featurex (which authors no test): the unchanged crates/core
+#      stack finds "no changed Rust files in milestone range" and used to
+#      fall back to the whole workspace, running core's PRIOR tests — a
+#      positive executed count that greened verify. A KNOWN milestone range
+#      now SKIPS that stack (the whole-workspace fallback applies only when
+#      the range is unknown), so the only oracle left is the changed
+#      featurex stack running zero tests → exit 3 NOT-YET-VERIFIABLE. The
+#      shim prints real per-test lines for the prior core suite and zero
+#      for -p featurex, so only the skip keeps the prior name out of the
+#      manifest.
+mkdir -p "$WORK/crates/core/src" "$WORK/crates/featurex/src"
+printf '[workspace]\nmembers = ["crates/core", "crates/featurex"]\n' > "$WORK/Cargo.toml"
+printf '[package]\nname = "core"\nversion = "0.1.0"\n' > "$WORK/crates/core/Cargo.toml"
+printf '[package]\nname = "featurex"\nversion = "0.1.0"\n' > "$WORK/crates/featurex/Cargo.toml"
+echo 'pub fn core() {}' > "$WORK/crates/core/src/lib.rs"
+echo 'pub fn fx() {}' > "$WORK/crates/featurex/src/lib.rs"
+G add -A; G commit -q -m rust-v15-base
+G rev-parse HEAD > "$WORK/.ai/build/milestone-start-sha"
+# A cargo shim that prints the PRIOR suite unless the run is -p featurex
+# (zero tests until the green control authors one), logging calls/argv in
+# the standard shim format (`in <dir>` names the stack directory).
+cat > "$STATE/bin/cargo" <<SHIM
+#!/bin/sh
+echo "cargo \$* in \${PWD##*/}" >> "$STATE/calls"
+{ printf '%s' "cargo"; for a; do printf '\t%s' "\$a"; done; printf '\n'; } >> "$STATE/argv"
+[ "\${1:-}" = test ] || exit 0
+case " \$* " in
+  *" -p featurex "*)
+    if [ -f "$STATE/cargo-featurex-tests" ]; then
+      printf 'running 1 test\ntest featurex::test_contract ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored\n'
+    else
+      printf 'running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored\n'
+    fi ;;
+  *)
+    printf 'running 1 test\ntest core::test_prior ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored\n' ;;
+esac
+exit 0
+SHIM
+chmod +x "$STATE/bin/cargo"
+# Milestone 2 edits featurex only and authors no test.
+echo 'pub fn extra() {}' >> "$WORK/crates/featurex/src/lib.rs"
+verify
+check "V15 test-less milestone: exit 3 (not green)" "3" "$VRC"
+check "V15 unchanged core stack skipped"  "no"  "$(chas 'cargo test in core')"
+check "V15 unchanged stack skip note"     "yes" "$(vhas 'no changed Rust files in milestone range — skipping cargo test')"
+check "V15 changed crate still scoped"    "yes" "$(vhas '--- milestone-scoped cargo test: -p featurex ---')"
+check "V15 prior core suite not counted"  "no"  "$(mhas core::test_prior)"
+check "V15 no names in manifest"          "0"   "$(grep -vc '^#' "$MANIFEST")"
+# Green control: the same milestone authors its own test in featurex → the
+# changed crate's test is the oracle, and the unchanged core stack is still
+# skipped (its prior suite never counts).
+touch "$STATE/cargo-featurex-tests"
+verify
+check "V15 green control: exit 0"         "0" "$VRC"
+check "V15 green control: -p featurex"    "yes" "$(argv_has "cargo${TAB}test${TAB}-p${TAB}featurex")"
+check "V15 green control: core skipped"   "no"  "$(chas 'cargo test in core')"
+check "V15 green control: new test named" "yes" "$(mhas featurex::test_contract)"
+check "V15 green control: prior absent"   "no"  "$(mhas core::test_prior)"
+# Unknown milestone range (no base): the whole-workspace fallback still
+# applies — a NON-git tree, so MS_BASE stays empty and all ranges are
+# unknown. (Inside a git repo a missing start SHA degrades to the empty
+# tree — every tracked .rs is then 'changed', pinned in V14 above.)
+NG="$STATE/nogit"
+mkdir -p "$NG/.ai/build"
+cp "$LIB_DIR/verify.sh" "$NG/.ai/build/verify.sh"
+cp "$LIB_DIR/ci-probe.sh" "$NG/.ai/build/ci-probe.sh"
+printf '[package]\nname = "solo"\nversion = "0.1.0"\n' > "$NG/Cargo.toml"
+rm -f "$STATE/calls" "$STATE/argv"
+NGOUT="$( (cd "$NG" && PATH="$STATE/bin:$PATH" "${TEST_SH:-sh}" .ai/build/verify.sh) 2>&1)"; NGRC=$?
+check "V15 unknown range: exit 0"         "0" "$NGRC"
+check "V15 unknown range: whole workspace" "yes" "$(argv_has "cargo${TAB}test")"
+check "V15 unknown range: note"           "yes" "$(contains "$NGOUT" 'not a git repo / no base — testing the whole workspace')"
+# Restore the standard shims for the remaining sections.
+rm -f "$STATE/cargo-featurex-tests"
+install_tool_shims
+G checkout -q crates/featurex/src/lib.rs
+G rm -rq crates Cargo.toml; G commit -q -m rust-v15-gone
+rm -f "$WORK/.ai/build/milestone-start-sha"
 reset_rc
 
 # V12. Python (tracker-runner #857 / fix sets #3 #5). Interpreter chain:

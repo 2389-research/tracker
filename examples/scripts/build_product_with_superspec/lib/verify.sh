@@ -435,30 +435,39 @@ cargo_package_name() {
     }' "$1" 2>/dev/null | grep -E '^[A-Za-z0-9_-]+$' || true
 }
 
-# cargo_scope_args — set CARGO_SCOPE (` -p a -p b`, or empty = whole
-# workspace) for the cargo workspace in the CURRENT directory (milestone
-# mode; upstreamed from tracker-runner #901). Mirrors go_scope_targets: a
-# whole-workspace `cargo test` let a milestone that authored no test of its
-# own green on prior milestones' passing crates (21 passed / 0 authored), so
-# only the crates THIS milestone changed are tested. Every .rs file changed
-# since MS_BASE in the WORKTREE (committed or not — the same base→worktree
-# diff as the Go scope, deletions included, plus untracked .rs files; NOT
-# tracker-runner's committed-only `MS_BASE..HEAD`, since FixMilestone's
-# edits are uncommitted when TestMilestone runs) is mapped to its owning
-# crate: the nearest ANCESTOR Cargo.toml with a [package] section. No
-# changed .rs file, or none that resolves to a package (a file under a bare
-# virtual-manifest root), falls back to the whole workspace with a note —
-# the Go `./...` fallback. The derived names are ONLY ever `-p` arguments,
-# never eval'd.
+# cargo_scope_args — set CARGO_SCOPE (` -p a -p b`) for the cargo workspace
+# in the CURRENT directory, or CARGO_SKIP=1 when this stack has nothing the
+# milestone changed to test (milestone mode; upstreamed from tracker-runner
+# #901). Mirrors go_scope_targets: a whole-workspace `cargo test` let a
+# milestone that authored no test of its own green on prior milestones'
+# passing crates (21 passed / 0 authored), so only the crates THIS milestone
+# changed are tested. Every .rs file changed since MS_BASE in the WORKTREE
+# (committed or not — the same base→worktree diff as the Go scope, deletions
+# included, plus untracked .rs files; NOT tracker-runner's committed-only
+# `MS_BASE..HEAD`, since FixMilestone's edits are uncommitted when
+# TestMilestone runs) is mapped to its owning crate: the nearest ANCESTOR
+# Cargo.toml with a [package] section.
+#
+# #726: with a KNOWN milestone range (MS_BASE set) an empty scope SKIPS the
+# stack (CARGO_SKIP=1) — it never falls back to the whole workspace. Every
+# Cargo.toml is its own stack, so an UNCHANGED member crate's stack used to
+# find no changed .rs and run plain `cargo test`, counting the PRIOR
+# milestone's passing suite as this milestone's oracle (a test-less
+# milestone greened) — and a root stack whose changed .rs resolved to no
+# crate fell back the same way. Only an UNKNOWN range (no base: not a git
+# repo, so MS_BASE is empty) tests the whole workspace, with a note. The
+# derived names are ONLY ever `-p` arguments, never eval'd.
 cargo_scope_args() {
   CARGO_SCOPE=""
+  CARGO_SKIP=""
   [ -n "$MS_BASE" ] || { echo "--- not a git repo / no base — testing the whole workspace ---"; return 0; }
   CHANGED_RS=$( {
       git diff --relative --name-only "$MS_BASE" -- . 2>/dev/null
       git ls-files --others --exclude-standard -- '*.rs' 2>/dev/null
     } | grep -E '\.rs$' | sort -u)
   if [ -z "$CHANGED_RS" ]; then
-    echo "--- no changed Rust files in milestone range — testing the whole workspace ---"
+    CARGO_SKIP=1
+    echo "--- no changed Rust files in milestone range — skipping cargo test for this stack (an unchanged crate's prior suite is not this milestone's oracle) ---"
     return 0
   fi
   CRATES=""
@@ -478,7 +487,8 @@ $name"; break; fi
   IFS=$OLD_IFS
   CRATES=$(printf '%s\n' "$CRATES" | grep . | sort -u)
   if [ -z "$CRATES" ]; then
-    echo "--- changed Rust files belong to no [package] crate (virtual-manifest root?) — testing the whole workspace ---"
+    CARGO_SKIP=1
+    echo "--- changed Rust files belong to no [package] crate (virtual-manifest root?) — skipping cargo test for this stack (no crate to scope to; a whole-workspace run would count a prior suite) ---"
     return 0
   fi
   for c in $CRATES; do CARGO_SCOPE="$CARGO_SCOPE -p $c"; done
@@ -502,6 +512,14 @@ run_stack_cargo() {
       cargo test > "$RS_OUT" 2>&1 || CRC=1
     else
       cargo_scope_args
+      if [ -n "$CARGO_SKIP" ]; then
+        # #726: nothing this milestone changed is scoped to this stack — run
+        # no tests (its prior suite is not this milestone's oracle) and list
+        # no names, so RAN_TESTS stays unset unless another stack executed a
+        # real oracle.
+        rm -f "$RS_OUT"
+        exit 0
+      fi
       # shellcheck disable=SC2086  # ` -p name` tokens from cargo_package_name, never eval'd
       cargo test $CARGO_SCOPE > "$RS_OUT" 2>&1 || CRC=1
     fi
