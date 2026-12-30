@@ -195,6 +195,131 @@ func TestEngineChangingFailureSignatureUsesFullRestartBudget(t *testing.T) {
 	}
 }
 
+// alternatingFailureLoopGraph builds a loop whose restart target `h` is fed by
+// two different failing nodes (#768):
+//
+//	s -> h -> a --(outcome=fail)--> h
+//	          a --(outcome=success)--> b --(outcome=fail)--> h
+//	                                   b --(outcome=success)--> end
+func alternatingFailureLoopGraph(maxRestarts string) *Graph {
+	g := NewGraph("alternating_failure_restart")
+	g.Attrs["max_restarts"] = maxRestarts
+	g.AddNode(&Node{ID: "s", Shape: "Mdiamond", Label: "Start"})
+	g.AddNode(&Node{ID: "h", Shape: "diamond", Label: "Header"})
+	g.AddNode(&Node{ID: "a", Shape: "box", Label: "A"})
+	g.AddNode(&Node{ID: "b", Shape: "box", Label: "B"})
+	g.AddNode(&Node{ID: "end", Shape: "Msquare", Label: "End"})
+	g.AddEdge(&Edge{From: "s", To: "h"})
+	g.AddEdge(&Edge{From: "h", To: "a"})
+	g.AddEdge(&Edge{From: "a", To: "h", Condition: "outcome=fail"})
+	g.AddEdge(&Edge{From: "a", To: "b", Condition: "outcome=success"})
+	g.AddEdge(&Edge{From: "b", To: "h", Condition: "outcome=fail"})
+	g.AddEdge(&Edge{From: "b", To: "end", Condition: "outcome=success"})
+	return g
+}
+
+// TestEngineAlternatingFailingNodesAbortDeterministically is the #768 repro:
+// nodes `a` and `b` take turns failing with the SAME failure detail while both
+// restart target `h`. The node ID must not reset the consecutive tracker, so
+// the run aborts after K identical details instead of burning max_restarts.
+func TestEngineAlternatingFailingNodesAbortDeterministically(t *testing.T) {
+	g := alternatingFailureLoopGraph("6")
+	cpPath := filepath.Join(t.TempDir(), "cp.json")
+
+	reg := newTestRegistry()
+	var mu sync.Mutex
+	aAttempts, bAttempts := 0, 0
+	reg.Register(&testHandler{
+		name: "codergen",
+		executeFn: func(ctx context.Context, node *Node, pctx *PipelineContext) (Outcome, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch node.ID {
+			case "a":
+				aAttempts++
+				if aAttempts%2 == 1 {
+					return Outcome{Status: OutcomeFail, FailureReason: "exit 1: tests red", ContextUpdates: map[string]string{"outcome": "fail"}}, nil
+				}
+				return Outcome{Status: OutcomeSuccess, ContextUpdates: map[string]string{"outcome": "success"}}, nil
+			case "b":
+				bAttempts++
+				return Outcome{Status: OutcomeFail, FailureReason: "exit 1: tests red", ContextUpdates: map[string]string{"outcome": "fail"}}, nil
+			}
+			return Outcome{Status: OutcomeSuccess, ContextUpdates: map[string]string{"outcome": "success"}}, nil
+		},
+	})
+
+	_, err := NewEngine(g, reg, WithCheckpointPath(cpPath)).Run(context.Background())
+	var derr *DeterministicRestartError
+	if !errors.As(err, &derr) {
+		t.Fatalf("err = %v (%T), want *DeterministicRestartError (alternating nodes must not reset the tracker)", err, err)
+	}
+	if derr.Target != "h" {
+		t.Errorf("Target = %q, want h", derr.Target)
+	}
+	mu.Lock()
+	gotA, gotB := aAttempts, bAttempts
+	mu.Unlock()
+	// a fails (restart 1), then a succeeds and b fails (restart 2), then a
+	// fails again and is the third identical detail: abort instead of spending
+	// the remaining max_restarts=6 budget.
+	if gotA != 3 || gotB != 1 {
+		t.Errorf("attempts a=%d b=%d, want a=3 b=1 (abort on the third identical detail)", gotA, gotB)
+	}
+	cp, err := LoadCheckpoint(cpPath)
+	if err != nil {
+		t.Fatalf("load checkpoint: %v", err)
+	}
+	if got := cp.RestartCountFor("h"); got != 2 {
+		t.Errorf("RestartCounts[h] = %d, want 2 (well under max_restarts=6)", got)
+	}
+}
+
+// TestEngineAlternatingFailingNodesChangingDetailsKeepFullBudget pins the
+// other half of #768: when the detail changes on every restart, alternating
+// nodes still get the whole max_restarts budget.
+func TestEngineAlternatingFailingNodesChangingDetailsKeepFullBudget(t *testing.T) {
+	g := alternatingFailureLoopGraph("4")
+
+	reg := newTestRegistry()
+	var mu sync.Mutex
+	aAttempts, bAttempts, failures := 0, 0, 0
+	reg.Register(&testHandler{
+		name: "codergen",
+		executeFn: func(ctx context.Context, node *Node, pctx *PipelineContext) (Outcome, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch node.ID {
+			case "a":
+				aAttempts++
+				if aAttempts%2 == 1 {
+					failures++
+					return Outcome{Status: OutcomeFail, FailureReason: fmt.Sprintf("exit 1: failure %d", failures), ContextUpdates: map[string]string{"outcome": "fail"}}, nil
+				}
+				return Outcome{Status: OutcomeSuccess, ContextUpdates: map[string]string{"outcome": "success"}}, nil
+			case "b":
+				bAttempts++
+				failures++
+				return Outcome{Status: OutcomeFail, FailureReason: fmt.Sprintf("exit 1: failure %d", failures), ContextUpdates: map[string]string{"outcome": "fail"}}, nil
+			}
+			return Outcome{Status: OutcomeSuccess, ContextUpdates: map[string]string{"outcome": "success"}}, nil
+		},
+	})
+
+	_, err := NewEngine(g, reg).Run(context.Background())
+	if err == nil {
+		t.Fatal("expected max-restarts failure")
+	}
+	if want := "max restarts (4) exceeded"; err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if aAttempts != 5 || bAttempts != 2 {
+		t.Errorf("attempts a=%d b=%d, want a=5 b=2 (initial + 4 restarts)", aAttempts, bAttempts)
+	}
+}
+
 // TestEngineDeterministicRestartResetsPerEnclosingIteration (#643 + #753): the
 // inner fix loop fails with the SAME signature twice per milestone and then
 // goes green. It runs 3 milestones, so 6 identical-signature restarts happen
@@ -374,7 +499,7 @@ func TestCheckpointRestartSignatureRoundTrip(t *testing.T) {
 	if got := cp.RestartSignatureFor("test"); got.Signature != "" || got.Count != 0 {
 		t.Errorf("nil-map signature = %+v, want zero", got)
 	}
-	cp.SetRestartSignature("test", RestartSignatureState{Signature: "test: red", Count: 2})
+	cp.SetRestartSignature("test", RestartSignatureState{Signature: "test: red", Detail: "red", Count: 2})
 	cp.SetLastFailure("test", "test: red")
 
 	path := filepath.Join(t.TempDir(), "cp.json")
@@ -385,8 +510,8 @@ func TestCheckpointRestartSignatureRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loaded.RestartSignatureFor("test"); got.Signature != "test: red" || got.Count != 2 {
-		t.Errorf("resumed signature state = %+v, want {test: red 2}", got)
+	if got := loaded.RestartSignatureFor("test"); got.Signature != "test: red" || got.Detail != "red" || got.Count != 2 {
+		t.Errorf("resumed signature state = %+v, want {test: red red 2}", got)
 	}
 	lf, ok := loaded.GetLastFailure()
 	if !ok || lf.NodeID != "test" || lf.Signature != "test: red" {
