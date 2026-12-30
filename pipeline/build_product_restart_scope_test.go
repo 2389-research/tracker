@@ -237,16 +237,19 @@ func TestBuildProductSixtyCleanMilestones(t *testing.T) {
 }
 
 // TestBuildProductFixLoopStillBoundedPerMilestone: a milestone whose tests
-// never go green still trips the engine ceiling inside that milestone — the
-// per-iteration reset never widens the budget for a loop that does not exit.
+// never go green still stops inside that milestone — the per-iteration reset
+// never widens the budget for a loop that does not exit. Since #753 a
+// deterministically red fix loop (identical `red` signature each attempt)
+// aborts through the deterministic fail-fast after 2 restarts, well under the
+// shipped max_restarts, with no enclosing-iteration reset ever firing.
 func TestBuildProductFixLoopStillBoundedPerMilestone(t *testing.T) {
 	g := loadBuildProduct(t)
 	sim, _, err, counts := runBuildProductSim(t, g, 5, 1_000_000)
 	if err == nil {
 		t.Fatal("expected the non-converging fix loop to trip max restarts")
 	}
-	if !strings.Contains(err.Error(), "max restarts") {
-		t.Fatalf("err = %v", err)
+	if !strings.Contains(err.Error(), "deterministic failure: TestMilestone: red repeated 2 times") {
+		t.Fatalf("err = %v, want deterministic fail-fast on the identical red signature", err)
 	}
 	if sim.picked != 1 {
 		t.Errorf("tripped after %d picks, want 1 (inside the first milestone)", sim.picked)

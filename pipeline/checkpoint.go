@@ -33,6 +33,22 @@ type Checkpoint struct {
 	// returns 0 for the nil map) — a conservative reset, never a false trip.
 	RestartCounts map[string]int `json:"restart_counts,omitempty"`
 
+	// RestartSignatures tracks the deterministic-failure signature of each
+	// resolved restart target's most recent restart (#753): the signature that
+	// triggered it and how many consecutive restarts carried it. K consecutive
+	// identical signatures abort the run instead of spending max_restarts on a
+	// deterministic failure. Reset alongside RestartCounts by
+	// resetEnclosedRestartBudgets so a fresh enclosing iteration starts clean.
+	// omitempty keeps pre-#753 checkpoints byte-identical.
+	RestartSignatures map[string]RestartSignatureState `json:"restart_signatures,omitempty"`
+
+	// LastFailure records the most recent node to finish with OutcomeFail and
+	// its normalized failure signature (#753), so a loop restart routed by a
+	// succeeding node (fix -> test) still sees the failure that motivated the
+	// cycle, across a checkpoint/resume boundary too. Cleared when that node
+	// next succeeds. omitempty keeps pre-#753 checkpoints byte-identical.
+	LastFailure *FailureSignature `json:"last_failure,omitempty"`
+
 	// EdgeSelections stores the selected outgoing edge target for each
 	// completed node (nodeID -> selected edge To). Used on resume to
 	// replay routing decisions instead of re-evaluating stale conditions.

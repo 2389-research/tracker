@@ -267,7 +267,10 @@ func (e *Engine) resetEnclosedRestartBudgets(s *runState, header string, maxRest
 	for _, target := range e.loopScopes().innerNodes(header) {
 		previous := s.cp.ResetRestartCount(target)
 		latchCleared := s.cp.ClearFallbackTaken(target)
-		if previous == 0 && !latchCleared {
+		// The deterministic-failure tracker is iteration state too (#753): a
+		// fresh enclosing iteration starts with a clean signature count.
+		sigCleared := s.cp.ClearRestartSignature(target)
+		if previous == 0 && !latchCleared && !sigCleared {
 			continue
 		}
 		msg := fmt.Sprintf("loop %q advanced: restart budget for nested target %q reset (was %d/%d)",
