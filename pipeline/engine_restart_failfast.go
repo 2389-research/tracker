@@ -3,6 +3,7 @@
 package pipeline
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strings"
 	"time"
@@ -147,10 +148,11 @@ func failureOutcomeSignature(nodeID string, outcome *Outcome) string {
 }
 
 // normalizeFailureSignature collapses runs of whitespace to single spaces and
-// bounds the result to maxFailureSignatureLen runes, keeping the TAIL: the
+// bounds the display to maxFailureSignatureLen runes, keeping the TAIL: the
 // last line carries the most specific detail (exitFailureReason already keeps
-// the last lines), so two different failures sharing a long prefix still get
-// different signatures.
+// the last lines). A bounded detail also carries a short fingerprint of the
+// COMPLETE normalized text, so two long failures that differ only outside the
+// kept tail can never collapse into one signature.
 func normalizeFailureSignature(raw string) string {
 	joined := strings.Join(strings.Fields(raw), " ")
 	if joined == "" {
@@ -160,7 +162,8 @@ func normalizeFailureSignature(raw string) string {
 	if len(runes) <= maxFailureSignatureLen {
 		return joined
 	}
-	return "…" + string(runes[len(runes)-maxFailureSignatureLen:])
+	sum := sha256.Sum256([]byte(joined))
+	return "…" + string(runes[len(runes)-maxFailureSignatureLen:]) + fmt.Sprintf(" #%x", sum[:6])
 }
 
 // restartFailureSignature resolves the signature of the failure that caused

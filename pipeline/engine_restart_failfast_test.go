@@ -353,3 +353,25 @@ func TestCheckpointRestartSignatureRoundTrip(t *testing.T) {
 		t.Error("second ClearRestartSignature should report false")
 	}
 }
+
+// TestNormalizeFailureSignature_LongDetailsKeepFullIdentity pins the bounded
+// signature: long details keep their tail for display AND a fingerprint of the
+// complete text, so two failures that differ only outside the kept tail never
+// share a signature (Codex review on #753).
+func TestNormalizeFailureSignature_LongDetailsKeepFullIdentity(t *testing.T) {
+	prefix := strings.Repeat("same prefix ", 40)
+	if sa, sb := normalizeFailureSignature(prefix+"tail one"), normalizeFailureSignature(prefix+"tail two"); sa == sb {
+		t.Errorf("different tails share a signature: %q", sa)
+	}
+	ha := strings.Repeat("x", 300) + " middle-a " + strings.Repeat("y", 300)
+	hb := strings.Repeat("x", 300) + " middle-b " + strings.Repeat("y", 300)
+	if normalizeFailureSignature(ha) == normalizeFailureSignature(hb) {
+		t.Error("details differing before the kept tail must not share a signature")
+	}
+	if normalizeFailureSignature(ha) != normalizeFailureSignature(ha) {
+		t.Error("identical details must normalize identically")
+	}
+	if s := normalizeFailureSignature("short detail"); s != "short detail" {
+		t.Errorf("short detail = %q, want unchanged", s)
+	}
+}
