@@ -11,7 +11,7 @@
   </button>
   <ul class="nav-links" id="nav-menu">
     {{ $current := .RelPermalink }}
-    {{ range site.Data.nav.groups }}
+    {{ range hugo.Data.nav.groups }}
       {{ if .items }}
         {{ $active := false }}
         {{ range .items }}{{ if eq $current (.url | relURL) }}{{ $active = true }}{{ end }}{{ end }}

@@ -11,6 +11,8 @@ groups:
         url: transport.html
       - label: How we verify
         url: verify.html
+      - label: Trust & safety
+        url: trust.html
   - label: Reference
     items:
       - label: CLI
