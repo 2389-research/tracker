@@ -27,6 +27,7 @@ Ground truth:
 | `timeout_action` | string | `default` | `fail` → `OutcomeFail` with `human_response=timed out`; `default` → pick `default_choice` with `OutcomeSuccess` (or fail if no default set). |
 | `questions_key` | string | `interview_questions` | Context key to read structured questions from (interview mode). Falls back to `last_response` if the primary key is empty. |
 | `answers_key` | string | `interview_answers` | Context key to write serialized answers under (interview mode). |
+| `attachments_key` | string | `gate_attachments` | Context key holding the gate's named attachments JSON (#788). See § Gate attachments. |
 | `writes` | string | — | Comma-separated JSON key list; interview answers are extracted and written as top-level context keys. |
 
 Typed accessor: [`Node.HumanConfig`](../../../pipeline/node_config.go).
@@ -268,6 +269,63 @@ unjailed process that knows the run ID and `$HOME` can still change it (see
 `engine.md` § Run-state integrity); the `writable_paths` jail is the real
 boundary.
 
+## Gate attachments (#788)
+
+A gate can carry named documents — a spec, a plan, a diff — as structured
+attachments rather than one prose blob concatenated into the `prompt:` attr.
+This sits beside `options` (#631, the structured form of `choices`): the gate
+payload carries both the parseable routing facts and the documents the
+responder decides on.
+
+**Source.** `attachments_key` node attr, default `gate_attachments`. The
+context value is JSON in either shape:
+
+```json
+[{"name": "spec.md", "content": "# Spec\n..."}, {"name": "diff.patch", "content": "..."}]
+```
+
+```json
+{"spec.md": "# Spec\n...", "diff.patch": "..."}
+```
+
+The array form uses the entry order; the object form uses the JSON document's
+key order. A malformed entry (not an object in the array form, a non-string or
+`null` value in the map form, an empty name) is skipped without disturbing the
+rest. An absent, blank or unparseable key yields no attachments and changes
+nothing; a malformed map document (missing `}` or trailing data) yields none
+either, like an unparseable array. Names are trimmed, control runes dropped (C0,
+DEL, NEL, U+2028/U+2029 — a name must not forge a section header), and capped
+at 256 bytes on a rune boundary.
+
+**Bounds.** Each attachment's `content` is capped at 256 KiB
+(`pipeline.GateMaxAttachmentBytes`); the total across all attachments is capped
+at 1 MiB (`pipeline.GateMaxAttachmentsTotalBytes`). Over-cap content is
+truncated on a UTF-8 boundary and the entry's `truncated` flag set — an
+attachment is never dropped silently. Attachments past the total budget keep
+their name with an empty content and `truncated: true`.
+
+**Prompt rendering.** `resolveHumanPrompt` appends, in attachment order, a
+blank line plus `===== <name> =====` and the content for each attachment — so
+the TUI modal, console and webhook responders see the documents as prose, and
+`gate_attachments` carries them structurally. (Interview mode passes its parsed
+questions to the interviewer instead, so a `mode: interview` gate's attachments
+appear on `gate_opened` / `gate_attachments` and in its zero-questions freeform
+fallback, but not in its question UI.) With
+no attachments the prompt is byte-identical to the authored one. Content is
+untrusted text: a `===== … =====` line inside a document is not escaped in the
+rendered prompt, so a consumer that needs structure reads `gate_attachments`.
+
+**Payload.** `gate_opened` carries the attachments as `GateDetail.Attachments`
+(`attachments` on the event); the `activity.jsonl` gate entry carries
+`gate_attachments` (copied, like `gate_options`) and the `--json` NDJSON
+`StreamEvent` inherits it. The responder prompt is still truncated to
+`GateMaxPromptBytes` on `gate_prompt`; consumers that need the full documents
+read them from `gate_attachments`. Attachment content is responder-visible text
+only: it is never interpolated into a shell command and is JSON-escaped on the
+wire. The activity-log readers accept lines up to 8 MiB
+(`maxActivityLineBytes`) so a worst-case escaped 1 MiB attachment event does
+not stop them.
+
 ## Outcomes produced
 
 | Mode | Status | PreferredLabel | ContextUpdates |
@@ -362,6 +420,8 @@ top-level context keys via `writes`.
 
 - [`pipeline/handlers/human.go`](../../../pipeline/handlers/human.go) —
   handler core
+- [`pipeline/handlers/human_attachments.go`](../../../pipeline/handlers/human_attachments.go)
+  — gate attachment parsing, bounds and prompt rendering (#788)
 - [`pipeline/handlers/autopilot.go`](../../../pipeline/handlers/autopilot.go)
   — LLM autopilot
 - [`pipeline/handlers/webhook_interviewer.go`](../../../pipeline/handlers/webhook_interviewer.go)

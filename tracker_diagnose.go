@@ -454,7 +454,7 @@ func enrichFromActivity(ctx context.Context, runDir string, failures map[string]
 
 	scanner := bufio.NewScanner(f)
 	// Match LoadActivityLog: allow 1 MB lines.
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxActivityLineBytes)
 	// scanActivityLoop returns early (without touching scanner.Err) on
 	// context cancellation, so a cancelled diagnose is distinguishable from
 	// a scanner read error and does not emit a spurious warning.

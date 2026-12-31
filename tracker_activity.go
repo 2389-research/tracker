@@ -183,6 +183,13 @@ type ActivityLogScan struct {
 	SentinelLines int
 }
 
+// maxActivityLineBytes bounds one activity.jsonl line a reader will accept.
+// The gate attachment budget (GateMaxAttachmentsTotalBytes, 1 MiB of content)
+// can JSON-escape to 6x that, plus the prompt and the event envelope (#788),
+// so the traditional 1 MiB scanner cap would stop at a gate event and lose
+// every later line.
+const maxActivityLineBytes = 8 * 1024 * 1024
+
 // ScanActivityLog is LoadActivityLog with tamper-detection counters
 // exposed for callers (e.g. Diagnose) that need to surface injection
 // signals. Lines without the runtime sentinel prefix in the secure
@@ -200,7 +207,7 @@ func ScanActivityLog(runDir string) (*ActivityLogScan, error) {
 	}
 	defer f.Close()
 	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxActivityLineBytes)
 	for scanner.Scan() {
 		scan.consumeLine(scanner.Text())
 	}

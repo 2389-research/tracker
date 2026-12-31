@@ -20,6 +20,8 @@ func (h *HumanHandler) executeInterviewFallback(ctx context.Context, node *pipel
 	if agentOutput != "" {
 		prompt = prompt + "\n\n---\n" + agentOutput
 	}
+	// A gate's named attachments (#788) are shown to the freeform fallback too.
+	prompt = appendGateAttachmentsPrompt(node, pctx, prompt)
 	outcome, err := h.executeFreeform(ctx, node, prompt)
 	if err != nil {
 		return outcome, err

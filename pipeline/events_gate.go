@@ -1,5 +1,5 @@
 // ABOUTME: Gate lifecycle payload types — GateDetail on gate_opened/gate_resolved (#509),
-// ABOUTME: plus the structured GateOption / GateQuestion a front-end renders from (#631).
+// ABOUTME: plus the structured GateOption / GateAttachment / GateQuestion a front-end renders from.
 package pipeline
 
 // GateMaxPromptBytes caps the resolved gate prompt carried on GateDetail.
@@ -8,6 +8,16 @@ package pipeline
 // line for the gate — so the tail beyond the cap is dropped. Consumers that
 // need the full text read it from the gate node's prompt plus context.
 const GateMaxPromptBytes = 4096
+
+// GateMaxAttachmentBytes caps one attachment's Content on GateDetail (#788).
+// An attachment can carry a whole document, so the tail beyond the cap is
+// truncated and the entry's Truncated flag set — never dropped silently.
+const GateMaxAttachmentBytes = 256 * 1024
+
+// GateMaxAttachmentsTotalBytes caps the sum of Content across every
+// attachment on one gate (#788). Attachments past the remaining budget keep
+// their Name with an empty Content and Truncated true.
+const GateMaxAttachmentsTotalBytes = 1024 * 1024
 
 // GateDetail is the payload for EventGateOpened and EventGateResolved (#509).
 //
@@ -43,6 +53,12 @@ type GateDetail struct {
 	// consumer renders buttons from structure instead of parsing Prompt.
 	// Nil for an unlabeled freeform gate and for interview mode.
 	Options []GateOption `json:"options,omitempty"`
+	// Attachments are the named documents a workflow attached to this gate
+	// (#788): read by the human handler from the context key named by the
+	// node's attachments_key attr (default gate_attachments), bounded, and in
+	// input order. The responder's prompt renders them as ===== <name> =====
+	// sections after the authored prompt. Nil when the workflow attached none.
+	Attachments []GateAttachment `json:"attachments,omitempty"`
 	// Question is the parsed question set for an interview-mode gate — what the
 	// responder is actually shown, which in that mode is NOT Prompt (the
 	// interview handler passes parsed questions to AskInterview and never shows
@@ -115,6 +131,20 @@ type GateOption struct {
 	Restart bool `json:"restart,omitempty"`
 	// Meaning is GateMeaningApprove, GateMeaningReject, or "" (neutral).
 	Meaning string `json:"meaning,omitempty"`
+}
+
+// GateAttachment is one named document carried on a gate (#788) — the
+// structured form of the ===== file ===== prose blobs workflows used to
+// concatenate into the gate prompt. Name is the document's title (trimmed,
+// control runes dropped, length-bounded); Content is its text, capped per
+// attachment and in total (see GateMaxAttachmentBytes /
+// GateMaxAttachmentsTotalBytes); Truncated is true when the cap cut Content.
+// The content is responder-visible text only — it is never interpolated into a
+// shell command or any other interpreted context.
+type GateAttachment struct {
+	Name      string `json:"name"`
+	Content   string `json:"content,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 // GateQuestion is one question of an interview-mode gate, as parsed from the

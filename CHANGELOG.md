@@ -15,6 +15,19 @@ interleaved with harness internals.
 
 ### Added
 
+- **Gate attachments: named documents on a human gate (#788).** A `wait.human`
+  gate can carry its artifacts as structured named documents instead of one
+  concatenated `===== file =====` prose blob. The handler reads them from
+  context (`attachments_key` attr, default `gate_attachments`) as JSON — an
+  array of `{"name", "content"}` objects or an object mapping name to
+  content — and `gate_opened` carries them as `GateDetail.Attachments` (with
+  `gate_attachments` on the activity.jsonl entry and `--json` NDJSON). Each
+  attachment's content is capped at 256 KiB and the total at 1 MiB; over-cap
+  content is truncated with `truncated: true`, never dropped. When attachments
+  are present the responder-visible prompt appends a blank line plus
+  `===== <name> =====` and the content for each, in input order; with none the
+  prompt is byte-identical to before. Sits beside #631's structured gate
+  `options`.
 - **Site: `/trust` page consolidating the trust story (#581).** New
   `site/content/trust.html` gathers the four guardrails (budget caps,
   tamper-evident audit log, `writable_paths` sandbox, `tracker diagnose`),

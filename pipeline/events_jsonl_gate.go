@@ -29,6 +29,10 @@ func applyGateFields(entry *jsonlLogEntry, g *GateDetail) {
 	if len(g.Options) > 0 {
 		entry.GateOptions = append([]GateOption(nil), g.Options...)
 	}
+	if len(g.Attachments) > 0 {
+		// Copy to defend against later mutation of the source slice.
+		entry.GateAttachments = append([]GateAttachment(nil), g.Attachments...)
+	}
 	if len(g.Question) > 0 {
 		entry.GateQuestions = append([]GateQuestion(nil), g.Question...)
 	}
