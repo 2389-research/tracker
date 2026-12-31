@@ -28,6 +28,7 @@ Ground truth:
 | `questions_key` | string | `interview_questions` | Context key to read structured questions from (interview mode). Falls back to `last_response` if the primary key is empty. |
 | `answers_key` | string | `interview_answers` | Context key to write serialized answers under (interview mode). |
 | `attachments_key` | string | `gate_attachments` | Context key holding the gate's named attachments JSON (#788). See § Gate attachments. |
+| `status_key` | string | `gate_status` | Context key holding the gate's structured status JSON object (#790). See § Gate status. |
 | `writes` | string | — | Comma-separated JSON key list; interview answers are extracted and written as top-level context keys. |
 
 Typed accessor: [`Node.HumanConfig`](../../../pipeline/node_config.go).
@@ -326,6 +327,50 @@ wire. The activity-log readers accept lines up to 8 MiB
 (`maxActivityLineBytes`) so a worst-case escaped 1 MiB attachment event does
 not stop them.
 
+## Gate status (#790)
+
+A gate can carry a compact structured status block — plan milestones / coverage
+gaps / status, or a review's branches passed out of total — so a consumer
+(tracker-runner's scannable header) reads the numbers from structure instead of
+counting artifacts.
+
+**Source.** `status_key` node attr, default `gate_status`. The context value is
+a JSON object mapping key to scalar:
+
+```json
+{"milestones": 5, "coverage_gaps": 0, "status": "ok"}
+```
+
+Keys keep the JSON document's own order (a Go map would lose it). String,
+number and bool values are carried — numbers and bools in their JSON spelling
+(`"5"`, `"true"`) — and a `null`, object or array value is skipped, leaving
+its neighbours intact. Keys and values are trimmed, control runes dropped (C0,
+DEL, NEL, U+2028/U+2029 — a value must not inject a prompt line) and capped (64
+and 128 bytes on a rune boundary); a key that sanitizes to empty is skipped. An
+absent, blank or unparseable key yields no status block and changes nothing; a
+malformed document (not an object, missing `}`, trailing data) yields none. At
+most 32 tokens (`pipeline.GateMaxStatusTokens`) are kept; the rest of the
+document is still consumed and validated.
+
+**Prompt rendering.** `resolveHumanPrompt` (and the interview zero-questions
+freeform fallback) prepends one compact line above the prompt body and
+attachment sections:
+
+```
+milestones: 5 · coverage_gaps: 0 · status: ok
+```
+
+With no status block the prompt is byte-identical to before. Interview mode's
+question UI shows its parsed questions instead, so a status block appears on
+`gate_opened` / `gate_status` and in the fallback, not in the question UI. Keys
+and values are responder-visible text only: never shell-interpolated and
+JSON-escaped on the wire.
+
+**Payload.** `gate_opened` carries the block as `GateDetail.Status` (`status`
+on the event, an ordered `[{"key", "value"}]` array); the `activity.jsonl` gate
+entry carries `gate_status` (copied, like `gate_attachments`) and the `--json`
+NDJSON `StreamEvent` inherits it.
+
 ## Outcomes produced
 
 | Mode | Status | PreferredLabel | ContextUpdates |
@@ -422,6 +467,8 @@ top-level context keys via `writes`.
   handler core
 - [`pipeline/handlers/human_attachments.go`](../../../pipeline/handlers/human_attachments.go)
   — gate attachment parsing, bounds and prompt rendering (#788)
+- [`pipeline/handlers/human_gate_status.go`](../../../pipeline/handlers/human_gate_status.go)
+  — gate status parsing, bounds and prompt rendering (#790)
 - [`pipeline/handlers/autopilot.go`](../../../pipeline/handlers/autopilot.go)
   — LLM autopilot
 - [`pipeline/handlers/webhook_interviewer.go`](../../../pipeline/handlers/webhook_interviewer.go)

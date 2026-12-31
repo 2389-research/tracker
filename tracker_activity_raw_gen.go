@@ -115,30 +115,32 @@ type activityRawLine struct {
 	// Gate lifecycle fields — populated for gate_opened / gate_resolved entries
 	// (#509). GateID correlates the pair; NodeID identifies the gate node on
 	// both. Open-time: GateMode, GateLabel, GatePrompt, GateChoices,
-	// GateDefault, GateOptions (#631), GateAttachments (#788), GateQuestions. Resolve-time: GateResponse, GateOutcome, GateActor,
+	// GateDefault, GateOptions (#631), GateAttachments (#788), GateStatus (#790),
+	// GateQuestions. Resolve-time: GateResponse, GateOutcome, GateActor,
 	// GateTimedOut (plus Error when the gate failed to collect an answer).
 	// GateResolution is "paused" (with GateFingerprint) on gate_paused and on the
 	// gate_resolved of a gate that paused the run. gate_paused also carries
 	// GateNode, GateScopePath, GateWaiting and GateAnswerCommand.
-	GateID            string                    `json:"gate_id"`
-	GateMode          string                    `json:"gate_mode"`
-	GateLabel         string                    `json:"gate_label"`
-	GatePrompt        string                    `json:"gate_prompt"`
-	GateChoices       []string                  `json:"gate_choices"`
-	GateDefault       string                    `json:"gate_default"`
-	GateOptions       []pipeline.GateOption     `json:"gate_options"`
-	GateAttachments   []pipeline.GateAttachment `json:"gate_attachments"`
-	GateQuestions     []pipeline.GateQuestion   `json:"gate_questions"`
-	GateResponse      string                    `json:"gate_response"`
-	GateOutcome       string                    `json:"gate_outcome"`
-	GateActor         pipeline.Actor            `json:"gate_actor"`
-	GateTimedOut      bool                      `json:"gate_timed_out"`
-	GateResolution    string                    `json:"gate_resolution"`
-	GateFingerprint   string                    `json:"gate_fingerprint"`
-	GateNode          string                    `json:"gate_node"`
-	GateScopePath     []string                  `json:"gate_scope_path"`
-	GateWaiting       int                       `json:"gate_waiting"`
-	GateAnswerCommand string                    `json:"gate_answer_command"`
+	GateID            string                     `json:"gate_id"`
+	GateMode          string                     `json:"gate_mode"`
+	GateLabel         string                     `json:"gate_label"`
+	GatePrompt        string                     `json:"gate_prompt"`
+	GateChoices       []string                   `json:"gate_choices"`
+	GateDefault       string                     `json:"gate_default"`
+	GateOptions       []pipeline.GateOption      `json:"gate_options"`
+	GateAttachments   []pipeline.GateAttachment  `json:"gate_attachments"`
+	GateStatus        []pipeline.GateStatusToken `json:"gate_status"`
+	GateQuestions     []pipeline.GateQuestion    `json:"gate_questions"`
+	GateResponse      string                     `json:"gate_response"`
+	GateOutcome       string                     `json:"gate_outcome"`
+	GateActor         pipeline.Actor             `json:"gate_actor"`
+	GateTimedOut      bool                       `json:"gate_timed_out"`
+	GateResolution    string                     `json:"gate_resolution"`
+	GateFingerprint   string                     `json:"gate_fingerprint"`
+	GateNode          string                     `json:"gate_node"`
+	GateScopePath     []string                   `json:"gate_scope_path"`
+	GateWaiting       int                        `json:"gate_waiting"`
+	GateAnswerCommand string                     `json:"gate_answer_command"`
 
 	// Run-reconstruction / capture fields (#519). Mirror the same-named keys on
 	// pipeline's jsonlLogEntry so the supported reader is lossless (E2).
@@ -247,6 +249,7 @@ func (r *activityRawLine) toEntry(ts time.Time) ActivityEntry {
 	entry.GateDefault = r.GateDefault
 	entry.GateOptions = r.GateOptions
 	entry.GateAttachments = r.GateAttachments
+	entry.GateStatus = r.GateStatus
 	entry.GateQuestions = r.GateQuestions
 	entry.GateResponse = r.GateResponse
 	entry.GateOutcome = r.GateOutcome

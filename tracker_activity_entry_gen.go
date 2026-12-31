@@ -143,7 +143,8 @@ type ActivityEntry struct {
 	// Gate lifecycle fields — populated for gate_opened / gate_resolved entries
 	// (#509). GateID correlates the pair; NodeID identifies the gate node on
 	// both. Open-time: GateMode, GateLabel, GatePrompt, GateChoices,
-	// GateDefault, GateOptions (#631), GateAttachments (#788), GateQuestions. Resolve-time: GateResponse, GateOutcome, GateActor,
+	// GateDefault, GateOptions (#631), GateAttachments (#788), GateStatus (#790),
+	// GateQuestions. Resolve-time: GateResponse, GateOutcome, GateActor,
 	// GateTimedOut (plus Error when the gate failed to collect an answer).
 	// GateResolution is "paused" (with GateFingerprint) on gate_paused and on the
 	// gate_resolved of a gate that paused the run. gate_paused also carries
@@ -156,6 +157,7 @@ type ActivityEntry struct {
 	GateDefault       string
 	GateOptions       []pipeline.GateOption
 	GateAttachments   []pipeline.GateAttachment
+	GateStatus        []pipeline.GateStatusToken
 	GateQuestions     []pipeline.GateQuestion
 	GateResponse      string
 	GateOutcome       string

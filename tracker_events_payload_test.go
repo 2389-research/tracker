@@ -432,3 +432,34 @@ func TestStreamEvent_GateOpenedCarriesAttachments(t *testing.T) {
 		t.Errorf("wire form missing gate_attachments: %s", raw)
 	}
 }
+
+// TestStreamEvent_GateOpenedCarriesStatus pins that a gate's structured status
+// block (#790) reaches the NDJSON wire as gate_status, copied off the event
+// payload rather than aliased.
+func TestStreamEvent_GateOpenedCarriesStatus(t *testing.T) {
+	gate := &pipeline.GateDetail{
+		GateID: "gate-1",
+		Mode:   "freeform",
+		Status: []pipeline.GateStatusToken{
+			{Key: "branches_passed", Value: "2"},
+			{Key: "branches_total", Value: "3"},
+		},
+	}
+	raw, got := writePipelineEvent(t, pipeline.PipelineEvent{
+		Type:      pipeline.EventGateOpened,
+		Timestamp: time.Now(),
+		RunID:     "run1",
+		NodeID:    "Review",
+		Gate:      gate,
+	})
+	if len(got.GateStatus) != 2 || got.GateStatus[0].Key != "branches_passed" || got.GateStatus[1].Value != "3" {
+		t.Errorf("gate_status lost: %+v", got.GateStatus)
+	}
+	gate.Status[0].Key = "mutated"
+	if got.GateStatus[0].Key != "branches_passed" {
+		t.Errorf("stream event aliased the source slice: %+v", got.GateStatus)
+	}
+	if !strings.Contains(raw, `"gate_status":[{"key":"branches_passed","value":"2"},{"key":"branches_total","value":"3"}]`) {
+		t.Errorf("wire form missing gate_status: %s", raw)
+	}
+}
