@@ -139,7 +139,13 @@ func errorForErrorType(errType string, base ProviderError) error {
 		return &QuotaExceededError{ProviderError: base}
 	case "request_too_large":
 		// Anthropic's HTTP 413 type: a retry would re-send the same request.
-		return &ContextLengthError{ProviderError: base}
+		// Only context-length wording is a ContextLengthError; an oversized
+		// payload (Meta's payload_too_large, Anthropic's "exceeds the maximum
+		// size") is an InvalidRequestError, matching the HTTP 413 mapping.
+		if isContextLengthText(base.Msg) {
+			return &ContextLengthError{ProviderError: base}
+		}
+		return &InvalidRequestError{ProviderError: base}
 	}
 	return errorForKnownCode(errType, base)
 }

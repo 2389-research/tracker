@@ -119,9 +119,9 @@ func TestVerifyMilestoneMentionsCoverageGate(t *testing.T) {
 // fallback (which CLAUDE.md forbids near loop targets). Use OutgoingEdges (filters
 // on e.From) — NOT a loose g.Edges scan, which the incoming restart edges
 // ApprovePlan->Decompose and ResetReviewBudget->Decompose would pollute.
-// (Success now funnels through ShowPlan, which reads the plan files into
-// ctx.tool_stdout before the ApprovePlan review gate — see
-// build_product_plan_review_test.go.)
+// (Success now funnels through ShowPlan, which ships the plan files as named
+// gate attachments in ctx.gate_attachments before the ApprovePlan review gate
+// — see build_product_plan_review_test.go.)
 func TestDecomposeOutEdgesUnchanged(t *testing.T) {
 	g := loadBuildProduct(t)
 	out := g.OutgoingEdges("Decompose")

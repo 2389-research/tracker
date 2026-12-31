@@ -60,6 +60,11 @@ func (a *Adapter) runStream(ctx context.Context, req *llm.Request, ch chan<- llm
 		ch <- llm.StreamEvent{Type: llm.EventError, Err: llm.ErrorFromStatusCodeRetryAfter(resp.StatusCode, string(response), "openai-compat", llm.ParseRetryAfter(resp.Header))}
 		return
 	}
+	// Carry rate-limit headers before the SSE body so a traced completion
+	// surfaces the same RateLimit as the non-stream Complete path.
+	if rl := compatRateLimit(resp.Header); rl != nil {
+		ch <- llm.StreamEvent{Type: llm.EventStreamStart, FullResponse: &llm.Response{RateLimit: rl}}
+	}
 	a.parseSSE(ctx, bodyReader, ch, guard)
 }
 

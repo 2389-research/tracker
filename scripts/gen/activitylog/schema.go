@@ -154,7 +154,7 @@ var schema = []group{
 		},
 	},
 	{
-		Comment: "Gate lifecycle fields — populated for gate_opened / gate_resolved entries\n(#509). GateID correlates the pair; NodeID identifies the gate node on\nboth. Open-time: GateMode, GateLabel, GatePrompt, GateChoices,\nGateDefault, GateOptions (#631), GateAttachments (#788), GateQuestions. Resolve-time: GateResponse, GateOutcome, GateActor,\nGateTimedOut (plus Error when the gate failed to collect an answer).\nGateResolution is \"paused\" (with GateFingerprint) on gate_paused and on the\ngate_resolved of a gate that paused the run. gate_paused also carries\nGateNode, GateScopePath, GateWaiting and GateAnswerCommand.",
+		Comment: "Gate lifecycle fields — populated for gate_opened / gate_resolved entries\n(#509). GateID correlates the pair; NodeID identifies the gate node on\nboth. Open-time: GateMode, GateLabel, GatePrompt, GateChoices,\nGateDefault, GateOptions (#631), GateAttachments (#788), GateStatus (#790),\nGateQuestions. Resolve-time: GateResponse, GateOutcome, GateActor,\nGateTimedOut (plus Error when the gate failed to collect an answer).\nGateResolution is \"paused\" (with GateFingerprint) on gate_paused and on the\ngate_resolved of a gate that paused the run. gate_paused also carries\nGateNode, GateScopePath, GateWaiting and GateAnswerCommand.",
 		Fields: []field{
 			{Go: "GateID", JSON: "gate_id", Type: "string"},
 			{Go: "GateMode", JSON: "gate_mode", Type: "string"},
@@ -164,6 +164,7 @@ var schema = []group{
 			{Go: "GateDefault", JSON: "gate_default", Type: "string"},
 			{Go: "GateOptions", JSON: "gate_options", Type: "[]pipeline.GateOption"},
 			{Go: "GateAttachments", JSON: "gate_attachments", Type: "[]pipeline.GateAttachment"},
+			{Go: "GateStatus", JSON: "gate_status", Type: "[]pipeline.GateStatusToken"},
 			{Go: "GateQuestions", JSON: "gate_questions", Type: "[]pipeline.GateQuestion"},
 			{Go: "GateResponse", JSON: "gate_response", Type: "string"},
 			{Go: "GateOutcome", JSON: "gate_outcome", Type: "string"},

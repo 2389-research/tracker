@@ -133,6 +133,7 @@ func TestParityProviderErrorsMapToSharedRetryability(t *testing.T) {
 	testCases := []struct {
 		name      string
 		status    int
+		message   string
 		assert    func(error) bool
 		retryable bool
 	}{
@@ -151,6 +152,7 @@ func TestParityProviderErrorsMapToSharedRetryability(t *testing.T) {
 		{
 			name:      "context length is terminal",
 			status:    413,
+			message:   "This model's maximum context length is 4096 tokens",
 			assert:    func(err error) bool { _, ok := err.(*ContextLengthError); return ok },
 			retryable: false,
 		},
@@ -170,7 +172,11 @@ func TestParityProviderErrorsMapToSharedRetryability(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := ErrorFromStatusCode(tc.status, "boom", "test-provider")
+			msg := tc.message
+			if msg == "" {
+				msg = "boom"
+			}
+			err := ErrorFromStatusCode(tc.status, msg, "test-provider")
 			if !tc.assert(err) {
 				t.Fatalf("ErrorFromStatusCode(%d) = %T, wrong mapped type", tc.status, err)
 			}

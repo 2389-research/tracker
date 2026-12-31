@@ -113,26 +113,35 @@ func TestNetworkAndStreamErrors_AreRetryable(t *testing.T) {
 func TestErrorFromStatusCode(t *testing.T) {
 	tests := []struct {
 		status     int
+		message    string
 		expectType string
 		retryable  bool
 	}{
-		{400, "*llm.InvalidRequestError", false},
-		{401, "*llm.AuthenticationError", false},
-		{403, "*llm.AccessDeniedError", false},
-		{404, "*llm.NotFoundError", false},
-		{408, "*llm.RequestTimeoutError", true},
-		{413, "*llm.ContextLengthError", false},
-		{429, "*llm.RateLimitError", true},
-		{500, "*llm.ServerError", true},
-		{502, "*llm.ServerError", true},
-		{503, "*llm.ServerError", true},
-		{504, "*llm.ServerError", true},
-		{418, "*llm.InvalidRequestError", false}, // unknown 4xx defaults to non-retryable
-		{522, "*llm.ServerError", true},          // unknown 5xx defaults to retryable
+		{400, "", "*llm.InvalidRequestError", false},
+		{401, "", "*llm.AuthenticationError", false},
+		{403, "", "*llm.AccessDeniedError", false},
+		{404, "", "*llm.NotFoundError", false},
+		{408, "", "*llm.RequestTimeoutError", true},
+		{413, "This model's maximum context length is 8192 tokens", "*llm.ContextLengthError", false},
+		{429, "", "*llm.RateLimitError", true},
+		{500, "", "*llm.ServerError", true},
+		{502, "", "*llm.ServerError", true},
+		{503, "", "*llm.ServerError", true},
+		{504, "", "*llm.ServerError", true},
+		{418, "", "*llm.InvalidRequestError", false}, // unknown 4xx defaults to non-retryable
+		{522, "", "*llm.ServerError", true},          // unknown 5xx defaults to retryable
 	}
 	for _, tt := range tests {
 		t.Run(string(rune('0'+tt.status/100))+"xx_"+string(rune('0'+tt.status%10)), func(t *testing.T) {
-			err := ErrorFromStatusCode(tt.status, "test message", "test-provider")
+			msg := tt.message
+			if msg == "" {
+				msg = "test message"
+			}
+			err := ErrorFromStatusCode(tt.status, msg, "test-provider")
+
+			if got := fmt.Sprintf("%T", err); got != tt.expectType {
+				t.Errorf("status %d: expected %s, got %s", tt.status, tt.expectType, got)
+			}
 
 			// Check it implements ProviderErrorInterface.
 			pe, ok := err.(ProviderErrorInterface)
@@ -150,6 +159,33 @@ func TestErrorFromStatusCode(t *testing.T) {
 
 			if pe.GetProvider() != "test-provider" {
 				t.Errorf("expected provider 'test-provider', got %q", pe.GetProvider())
+			}
+		})
+	}
+}
+
+// TestErrorFromStatusCode413ContextClassification: a 413 is a ContextLengthError
+// only when its message uses context-length wording; otherwise it is a
+// non-context, non-retryable request error (Meta's 413 is payload_too_large).
+func TestErrorFromStatusCode413ContextClassification(t *testing.T) {
+	tests := []struct {
+		name     string
+		message  string
+		wantType string
+	}{
+		{"openai context wording", `{"error":{"message":"This model's maximum context length is 8192 tokens","type":"invalid_request_error"}}`, "*llm.ContextLengthError"},
+		{"prompt too long wording", `{"error":{"message":"prompt is too long: 210000 tokens > 200000 maximum","type":"request_too_large"}}`, "*llm.ContextLengthError"},
+		{"meta payload_too_large", `{"error":{"message":"payload_too_large: request body too large","type":"invalid_request_error","code":"payload_too_large"}}`, "*llm.InvalidRequestError"},
+		{"generic too large", "too large", "*llm.InvalidRequestError"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ErrorFromStatusCode(413, tt.message, "openai-compat")
+			if got := fmt.Sprintf("%T", err); got != tt.wantType {
+				t.Fatalf("ErrorFromStatusCode(413, %q) = %s, want %s", tt.message, got, tt.wantType)
+			}
+			if pe, ok := err.(ProviderErrorInterface); !ok || pe.Retryable() {
+				t.Errorf("a 413 must be non-retryable")
 			}
 		})
 	}
@@ -417,7 +453,8 @@ func TestErrorFromOpenAIStreamError(t *testing.T) {
 		{"null code, rate_limit_error type", "", "rate_limit_error", "slow down", "*llm.RateLimitError", true, false, 0},
 		// Anthropic's 402 and 413 types classify as HTTP 402 and 413 do.
 		{"null code, billing_error type", "", "billing_error", "Your organization's payment method was declined", "*llm.QuotaExceededError", false, true, 0},
-		{"null code, request_too_large type", "", "request_too_large", "Request exceeds the maximum size", "*llm.ContextLengthError", false, false, 0},
+		{"null code, request_too_large type, payload wording", "", "request_too_large", "Request exceeds the maximum size", "*llm.InvalidRequestError", false, false, 0},
+		{"null code, request_too_large type, context wording", "", "request_too_large", "prompt is too long: 210000 tokens > 200000 maximum", "*llm.ContextLengthError", false, false, 0},
 		{"billing_hard_limit_reached code", "billing_hard_limit_reached", "", "Billing hard limit has been reached", "*llm.QuotaExceededError", false, true, 0},
 		{"unknown code, invalid_request_error type", "brand_new_code", "invalid_request_error", "bad", "*llm.InvalidRequestError", false, false, 0},
 		{"unknown code, unknown type", "brand_new_code", "gateway_error", "scheduler admission timeout", "*llm.ServerError", true, false, 0},
@@ -427,7 +464,8 @@ func TestErrorFromOpenAIStreamError(t *testing.T) {
 		{"numeric 402 (OpenRouter)", "402", "", "Insufficient credits. Add more using https://openrouter.ai/credits", "*llm.QuotaExceededError", false, true, 402},
 		{"numeric 403", "403", "", "forbidden", "*llm.AccessDeniedError", false, false, 403},
 		{"numeric 404", "404", "", "model not found", "*llm.NotFoundError", false, false, 404},
-		{"numeric 413", "413", "", "too large", "*llm.ContextLengthError", false, false, 413},
+		{"numeric 413 context length", "413", "", "This model's maximum context length is 4096 tokens", "*llm.ContextLengthError", false, false, 413},
+		{"numeric 413 payload_too_large (Meta)", "413", "", "payload_too_large: request body too large", "*llm.InvalidRequestError", false, false, 413},
 		{"numeric 429 with Gemini per-minute text", "429", "", gemini429, "*llm.RateLimitError", true, false, 429},
 		{"numeric 429 with insufficient_quota", "429", "", "insufficient_quota: add credit", "*llm.QuotaExceededError", false, true, 429},
 		// A status or type that would be retried yields to exhaustion text: a

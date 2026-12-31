@@ -411,6 +411,91 @@ func TestTranslateRequest_StreamFlagAndOptions(t *testing.T) {
 	}
 }
 
+func TestTranslateRequest_SafetyIdentifier(t *testing.T) {
+	req := &llm.Request{
+		Model:            "gpt-4.1",
+		Messages:         []llm.Message{llm.UserMessage("hi")},
+		SafetyIdentifier: "user-abc",
+	}
+	body, err := translateRequest(req, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw["safety_identifier"] != "user-abc" {
+		t.Errorf("safety_identifier = %v, want user-abc", raw["safety_identifier"])
+	}
+
+	// Unset: omitted from the wire body.
+	req.SafetyIdentifier = ""
+	body, err = translateRequest(req, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = nil
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw["safety_identifier"]; ok {
+		t.Error("expected safety_identifier to be omitted when empty")
+	}
+}
+
+func TestTranslateRequest_ToolChoiceWithAndWithoutTools(t *testing.T) {
+	none := llm.ToolChoiceNone()
+	auto := llm.ToolChoiceAuto()
+	tools := []llm.ToolDefinition{{
+		Name:       "bash",
+		Parameters: json.RawMessage(`{"type":"object"}`),
+	}}
+	tests := []struct {
+		name       string
+		tools      []llm.ToolDefinition
+		choice     *llm.ToolChoice
+		wantChoice any
+	}{
+		{"no tools, none -> omit both", nil, &none, nil},
+		{"no tools, auto -> omit both", nil, &auto, nil},
+		{"tools present, none -> keep translation", tools, &none, "none"},
+		{"tools present, auto -> auto", tools, &auto, "auto"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := &llm.Request{
+				Model:      "gpt-4.1",
+				Messages:   []llm.Message{llm.UserMessage("hi")},
+				Tools:      tt.tools,
+				ToolChoice: tt.choice,
+			}
+			body, err := translateRequest(req, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var raw map[string]any
+			if err := json.Unmarshal(body, &raw); err != nil {
+				t.Fatal(err)
+			}
+			gotChoice, hasChoice := raw["tool_choice"]
+			_, hasTools := raw["tools"]
+			if tt.wantChoice == nil {
+				if hasChoice || hasTools {
+					t.Errorf("tool-less request must omit tools and tool_choice (tools=%v tool_choice=%v)", hasTools, gotChoice)
+				}
+				return
+			}
+			if !hasTools {
+				t.Error("expected tools to be sent when present")
+			}
+			if gotChoice != tt.wantChoice {
+				t.Errorf("tool_choice = %v, want %v", gotChoice, tt.wantChoice)
+			}
+		})
+	}
+}
+
 func TestTranslateRequest_OptionalFields(t *testing.T) {
 	temp := 0.7
 	topP := 0.9
