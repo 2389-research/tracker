@@ -160,6 +160,7 @@ parallel agents via a TUI dashboard. Built by 2389.ai.
 - Tag after a coherent batch of work, not after every commit
 - Breaking changes bump MAJOR, new features bump MINOR, fixes bump PATCH
 - **Merging the release branch is NOT the release.** That merge only ships CHANGELOG/README doc updates. The actual release is `git tag -a vX.Y.Z <merge-commit> -m "release: vX.Y.Z"` + `git push origin vX.Y.Z`. The tag push triggers `.github/workflows/release.yml` → GoReleaser (builds darwin/linux amd64/arm64 binaries for `tracker` and `tracker-conformance`, publishes the GitHub release). A release isn't done until `gh release view vX.Y.Z` shows the published entry with assets. v0.19.0 and v0.20.0 were back-tagged retroactively because of this; don't repeat.
+- **Tell the consumers.** After the release shows its assets, open a notice issue in every repository that depends on tracker as a module: `2389-research/tracker-runner` (title `Bump tracker vA -> vB ...` — it pins tracker in `go.mod`), `2389-research/mammoth`, `2389-research/factory-worker` (`runner/go.mod`), `2389-research/footwork` (`agent/testdata/tracker-recorder/go.mod`). Say what affects a consumer: breaking behaviour changes, library-seam additions (`docs/architecture/embedding.md`), NDJSON / activity field additions, and any release caveat (e.g. a failed Homebrew tap push); link the GitHub release and CHANGELOG. Release v0.83.0 notices: tracker-runner#1082, mammoth#1, factory-worker#32, footwork#6.
 
 ### Version bumps
 - Update go.mod module version on MAJOR bumps
