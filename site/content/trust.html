@@ -1,0 +1,249 @@
+---
+title: "Trust & safety"
+description: "The guardrails that let tracker run unattended: budget caps enforced between nodes, a tamper-evident audit log, a Linux writable_paths sandbox, and tracker diagnose — plus the honest limits of each."
+og_title: "Trust & safety"
+og_description: "Budget caps, a tamper-evident activity log, a Linux writable_paths sandbox, and tracker diagnose — with the honest limits of each stated plainly."
+jsonld:
+  "@context": "https://schema.org"
+  "@type": "TechArticle"
+  headline: "Trust & safety"
+  description: "The guardrails that let tracker run unattended, and the honest limits of each: budget caps enforced between nodes, a tamper-evident audit log, a Linux writable_paths sandbox, and tracker diagnose."
+  url: "https://2389-research.github.io/tracker/trust.html"
+  author:
+    "@type": "Organization"
+    name: "2389.ai"
+    url: "https://2389.ai"
+  publisher:
+    "@type": "Organization"
+    name: "2389.ai"
+  isPartOf:
+    "@type": "WebSite"
+    name: "Tracker"
+    url: "https://2389-research.github.io/tracker/"
+---
+
+  <section class="hero glass" style="padding: 3rem 2rem;">
+    <h1>Trust &amp; safety</h1>
+    <p class="subtitle">tracker is built to be safe to let run unattended. Four guardrails ship in the box &mdash; a hard budget cap, a tamper-evident audit log, a filesystem-write sandbox, and one command to explain any run. Each one links to the doc behind it, and each one comes with its honest limits stated plainly.</p>
+    <p class="hero-badges">
+      <a href="https://github.com/2389-research/tracker/stargazers" aria-label="Star tracker on GitHub">
+        <img src="https://img.shields.io/github/stars/2389-research/tracker?style=social" alt="GitHub stars for 2389-research/tracker" loading="lazy" width="120" height="20">
+      </a>
+    </p>
+  </section>
+
+  <nav class="page-toc" aria-label="On this page">
+    <strong>On this page:</strong>
+    <a href="#budget">Budget caps</a>
+    <a href="#audit-log">Audit log</a>
+    <a href="#sandbox">Sandbox</a>
+    <a href="#diagnose">Diagnose</a>
+    <a href="#limits">Honest limits</a>
+    <a href="#benchmarks">Benchmarks</a>
+  </nav>
+
+  <!-- ═══ Budget caps ═══ -->
+  <section class="glass" id="budget">
+    <h2>Budget <span class="accent">caps</span></h2>
+    <p class="lead">
+      Three optional ceilings bound the whole run: tokens, cost (in cents), and wall-clock time.
+      Set them as CLI flags or as a <code>defaults:</code> block in the <code>.dip</code> workflow
+      &mdash; CLI flags and <code>Config.Budget</code> win, and <code>defaults:</code> is the fallback.
+    </p>
+    <pre data-lang="bash"><code>tracker <span class="flag">--max-cost</span> 500 <span class="flag">--max-tokens</span> 100000 <span class="flag">--max-wall-time</span> 30m build_product</code></pre>
+    <p>
+      The engine calls the budget guard after every cost update, <strong>between nodes</strong>. It
+      evaluates the three dimensions in a fixed precedence order &mdash; tokens, then cost, then
+      wall-time &mdash; and thresholds are inclusive: hitting the exact limit is not a breach.
+      On breach the run emits <code>budget_exceeded</code> and stops with
+      <code>status=budget_exceeded</code> and a cost snapshot naming the dimension that tripped.
+    </p>
+    <p>
+      Per-node guards are also available: <code>max_cost_usd</code> caps a single agent node's
+      spend inside its session loop, and <code>no_progress_turns</code> halts an agent that keeps
+      calling tools without advancing the workspace.
+    </p>
+    <p style="margin-top: 1rem;">
+      Flags and precedence: <a href="cli.html#flags">CLI reference &mdash; flags</a>.
+      Mechanism and order: <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/engine.md#budget-guard">engine.md &sect; Budget guard</a>.
+    </p>
+  </section>
+
+  <!-- ═══ Tamper-evident audit log ═══ -->
+  <section class="glass" id="audit-log">
+    <h2>Tamper-evident <span class="accent">audit log</span></h2>
+    <p class="lead">
+      Every edge selection, condition, token count, tool call, and node outcome lands in an
+      append-only <code>activity.jsonl</code>. The live file is written to a secure state dir
+      (<code>$TRACKER_AUDIT_DIR/&lt;runID&gt;/</code> or <code>$XDG_STATE_HOME/tracker/runs/&lt;runID&gt;/</code>,
+      falling back to <code>~/.local/state/tracker/runs/&lt;runID&gt;/</code>) with mode
+      <code>0600</code> and <code>O_NOFOLLOW</code>; the authoritative <code>checkpoint.json</code>
+      for resume lives in the same secure directory.
+    </p>
+    <p>
+      Every runtime-written line is prefixed with a sentinel (<code>\x1f\x1e</code>). Lines lacking
+      the sentinel count as <code>runtimeAnomalies.InjectedLines</code> and fire
+      <code>SuggestionAuditLogInjection</code> in <code>tracker diagnose</code> &mdash; casual
+      tampering through shell redirection, <code>tee -a</code>, or <code>find ... -delete</code>
+      is flagged. Relative-path reach from a tool subprocess was closed by relocating the log out
+      of the workdir, and <code>TRACKER_AUDIT_DIR</code> / <code>XDG_STATE_HOME</code> must be
+      absolute paths so the current directory cannot re-anchor the secure log.
+    </p>
+    <p>
+      A sentinel-stripped snapshot is written to the artifact dir when the run ends, for
+      <code>--export-bundle</code> and tooling; the secure file stays authoritative. The same
+      model covers runtime configuration: see the
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/env-policy.md">environment trust policy</a>
+      for which env vars a project <code>.env</code> may set.
+    </p>
+    <p style="margin-top: 1rem;">
+      Threat model and residuals:
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/engine.md#run-state-integrity-activity-log-and-checkpoint-213-559">engine.md &sect; Run-state integrity</a>
+      &middot;
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/linux-security-primitives.md">linux-security-primitives.md</a>.
+    </p>
+  </section>
+
+  <!-- ═══ writable_paths sandbox ═══ -->
+  <section class="glass" id="sandbox">
+    <h2><code>writable_paths</code> <span class="accent">sandbox</span> <span class="badge">Linux</span></h2>
+    <p class="lead">
+      Declare <code>writable_paths</code> on an agent node and tracker bounds that node's
+      filesystem writes and deletes to the globs you name. Enforcement is two-tier: in-process
+      tools (<code>Write</code>, <code>Edit</code>, <code>ApplyPatch</code>) resolve every path
+      through <code>openat2(2)</code> against a session-root fd, and the Bash subprocess and all
+      its descendants are restricted by the Landlock LSM (ABI&nbsp;v3) in a re-exec'd child
+      (<code>tracker __jail-exec</code>).
+    </p>
+    <p>
+      The jail fails closed at session setup. It refuses to start on malformed globs, on the
+      out-of-process <code>claude-code</code> and <code>acp</code> backends (tracker cannot apply
+      Landlock to them), and on a host without Landlock. Where a host lacks Landlock, a node may
+      opt into <code>writable_paths_mode: prefer</code> (default is <code>require</code>): the
+      Bash subprocess then runs <strong>unjailed</strong>, and the degradation is recorded
+      everywhere &mdash; a <code>jail_degraded</code> event, a warning line, <code>diagnose</code>
+      / <code>doctor</code>, and <code>run.json</code>.
+    </p>
+    <p>
+      <strong>Glob rule with bash available (#280).</strong> In-process tools enforce the exact
+      glob, but Landlock bounds Bash only to the directory ancestor of the glob's static prefix.
+      The two tiers agree only when the glob's final segment is a bare <code>**</code>. When Bash
+      is available to the agent, tracker refuses any other glob shape (plain file paths, leaf
+      wildcards, trailing-slash directories, <code>**</code> with a suffix). Fix it by narrowing
+      <code>tool_access</code> to remove bash or by declaring a directory-scoped glob ending in
+      <code>**</code>, such as <code>workspace/**</code>.
+    </p>
+    <p>
+      macOS and FreeBSD containment is not wired in; per-OS enforcement (macOS Sandbox / FreeBSD
+      Capsicum) is tracked in
+      <a href="https://github.com/2389-research/tracker/issues/281">#281</a>.
+    </p>
+    <p style="margin-top: 1rem;">
+      Backing docs:
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/engine.md#agent-jail-refusal-and-writable_paths_mode-642-648">engine.md &sect; Agent jail refusal and writable_paths_mode</a>
+      &middot;
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/agent-tool-jail-checklist.md">agent-tool-jail-checklist.md</a>
+      &middot;
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/linux-security-primitives.md">linux-security-primitives.md</a>
+      &middot;
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/security-pr-process.md">security-pr-process.md</a>
+      (how security-boundary PRs are specified and proven).
+    </p>
+  </section>
+
+  <!-- ═══ tracker diagnose ═══ -->
+  <section class="glass" id="diagnose">
+    <h2><code>tracker diagnose</code></h2>
+    <p class="lead">
+      Post-run triage reads the recorded <code>status.json</code> and <code>activity.jsonl</code>
+      and explains what happened: tool output, stderr, errors, timing anomalies,
+      deterministic-vs-flaky retries, stalled loops, audit-log injection, jail degradation, and
+      the per-provider breakdown naming which budget dimension tripped.
+    </p>
+    <p>
+      It is a reader of the recorded log &mdash; it explains what happened; it does not guarantee
+      correctness. One command to answer &ldquo;which node burned the budget or broke?&rdquo;
+    </p>
+    <p style="margin-top: 1rem;">
+      <a href="cli.html#diagnose">CLI reference &mdash; diagnose</a>
+      &middot;
+      <a href="verify.html">How we verify tracker</a> (the mechanical gates behind the engine's behavior).
+    </p>
+  </section>
+
+  <!-- ═══ Honest limits ═══ -->
+  <section class="glass" id="limits">
+    <h2>Honest <span class="accent">limits</span></h2>
+    <p class="lead">
+      Every guardrail above has a boundary. These are the ones the docs state plainly &mdash; no
+      fine print.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Guardrail</th><th>What it does not do</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Audit log</strong></td>
+            <td>
+              <strong>Tamper-evident, not tamper-proof.</strong> The sentinel detects casual
+              injection; it is detection, not authentication, and it does not detect a motivated
+              forger who emits the sentinel bytes themselves. A same-UID process can still reach
+              or delete tracker's state files (mode bits gate only other users); the
+              <code>writable_paths</code> sandbox stays the boundary for an untrusted tool node.
+              The log is never cryptographically verified.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Budget caps</strong></td>
+            <td>
+              Enforced <strong>between nodes</strong>, not exact-to-the-cent: a single step can
+              overshoot by its own cost. Thresholds are inclusive (hitting the exact limit is not
+              a breach), and the reported dimension follows tokens &rarr; cost &rarr; wall-time.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Sandbox</strong></td>
+            <td>
+              <strong>Linux only today</strong> (Landlock ABI&nbsp;v3, kernel 6.2+); macOS and
+              FreeBSD containment is tracked in
+              <a href="https://github.com/2389-research/tracker/issues/281">#281</a>. On a host
+              without Landlock, <code>writable_paths_mode: prefer</code> runs the Bash subprocess
+              <strong>unjailed</strong> and records it. An unjailed builder runs as the operator
+              &mdash; it can edit shell startup files or <code>~/.config/tracker/.env</code>
+              directly.
+            </td>
+          </tr>
+          <tr>
+            <td><strong><code>writable_paths</code></strong></td>
+            <td>
+              Bounds <strong>writes and deletes</strong>, not reads or network egress. The jailed
+              shell can read any file it has DAC permission for and open sockets; anything inside
+              an allowed path is fully read-write. Narrow globs are the strongest posture.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top: 1rem; color: var(--text-secondary);">
+      Sources: <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/engine.md#run-state-integrity-activity-log-and-checkpoint-213-559">engine.md &sect; Run-state integrity</a>,
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/linux-security-primitives.md#residual-escape-classes">linux-security-primitives.md &sect; Residual escape classes</a>,
+      and <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/env-policy.md#residual-risks">env-policy.md &sect; Residual risks</a>.
+    </p>
+  </section>
+
+  <!-- ═══ Benchmarks (reserved slot — NO number until #465 lands a real scored run) ═══ -->
+  <section class="glass" id="benchmarks">
+    <h2><span class="accent">Benchmarks</span></h2>
+    <p class="lead">
+      The <code>tracker-swebench</code> harness exists (see the
+      <a href="cli.html#swebench">CLI reference</a>), but the first scored, reproducible SWE-bench
+      run is still pending &mdash; tracked in
+      <a href="https://github.com/2389-research/tracker/issues/465">#465</a>.
+    </p>
+    <p style="color: var(--text-secondary);">
+      No score is claimed until that run lands. This slot is intentionally reserved.
+      See also <a href="verify.html#swebench">verify.html &mdash; SWE-bench</a>.
+    </p>
+  </section>

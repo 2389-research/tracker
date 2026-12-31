@@ -15,6 +15,13 @@ interleaved with harness internals.
 
 ### Added
 
+- **Site: `/trust` page consolidating the trust story (#581).** New
+  `site/content/trust.html` gathers the four guardrails (budget caps,
+  tamper-evident audit log, `writable_paths` sandbox, `tracker diagnose`),
+  each linking the architecture doc behind it, plus an "Honest limits" section
+  and a reserved Benchmarks slot (first scored SWE-bench run tracked in #465).
+  Added "Trust & safety" under Concepts in `site/data/nav.yaml`.
+
 - **Run-start warning for an unpriced model under a cost ceiling (#627).** When
   a dollar ceiling is configured (`--max-cost`, `Config.Budget.MaxCostCents`, a
   `.dip` `defaults:` `max_cost_cents`, or a positive `max_cost_usd` on the graph
