@@ -333,3 +333,37 @@ func TestGateAttachments_NameDropsUnicodeLineSeparators(t *testing.T) {
 		t.Errorf("name = %q, want abcd", got[0].Name)
 	}
 }
+
+// TestGateAttachments_ArrayNullOrMissingContentSkipped: the array form skips an
+// entry whose content is null or missing (like the map form's non-string
+// value); an explicit empty string is still valid content.
+func TestGateAttachments_ArrayNullOrMissingContentSkipped(t *testing.T) {
+	g := freeformGate(nil)
+	raw := `[{"name":"doc","content":null},{"name":"nocontent"},{"name":"empty","content":""}]`
+	got := gateAttachments(g.Nodes["gate"], ctxWithAttachments(raw))
+	if len(got) != 1 || got[0].Name != "empty" || got[0].Content != "" {
+		t.Errorf("got %+v, want only the explicit-empty-content attachment", got)
+	}
+}
+
+// TestInterviewFallbackShowsAttachments: an interview gate with zero parsed
+// questions falls back to freeform and shows the gate's named attachments in
+// the fallback prompt.
+func TestInterviewFallbackShowsAttachments(t *testing.T) {
+	rec := &recordingFreeformInterviewer{}
+	h := NewHumanHandler(rec, freeformGate(nil))
+	node := &pipeline.Node{ID: "gate", Shape: "hexagon", Label: "Review", Attrs: map[string]string{
+		"mode":   "interview",
+		"prompt": "Answer the interview.",
+	}}
+	pctx := pipeline.NewPipelineContext()
+	pctx.Set(pipeline.ContextKeyGateAttachments, `[{"name":"spec.md","content":"# Spec body"}]`)
+	out, err := h.executeInterviewFallback(context.Background(), node, pctx, "", "interview_answers")
+	if err != nil {
+		t.Fatalf("executeInterviewFallback: %v", err)
+	}
+	_ = out
+	if !strings.Contains(rec.freeformPromptReceived, "===== spec.md =====") || !strings.Contains(rec.freeformPromptReceived, "# Spec body") {
+		t.Errorf("fallback prompt %q missing the attachment section", rec.freeformPromptReceived)
+	}
+}

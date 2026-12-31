@@ -309,7 +309,8 @@ blank line plus `===== <name> =====` and the content for each attachment — so
 the TUI modal, console and webhook responders see the documents as prose, and
 `gate_attachments` carries them structurally. (Interview mode passes its parsed
 questions to the interviewer instead, so a `mode: interview` gate's attachments
-appear on `gate_opened` / `gate_attachments` but not in its question UI.) With
+appear on `gate_opened` / `gate_attachments` and in its zero-questions freeform
+fallback, but not in its question UI.) With
 no attachments the prompt is byte-identical to the authored one. Content is
 untrusted text: a `===== … =====` line inside a document is not escaped in the
 rendered prompt, so a consumer that needs structure reads `gate_attachments`.
@@ -321,7 +322,9 @@ rendered prompt, so a consumer that needs structure reads `gate_attachments`.
 `GateMaxPromptBytes` on `gate_prompt`; consumers that need the full documents
 read them from `gate_attachments`. Attachment content is responder-visible text
 only: it is never interpolated into a shell command and is JSON-escaped on the
-wire.
+wire. The activity-log readers accept lines up to 8 MiB
+(`maxActivityLineBytes`) so a worst-case escaped 1 MiB attachment event does
+not stop them.
 
 ## Outcomes produced
 

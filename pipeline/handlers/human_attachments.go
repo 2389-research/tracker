@@ -64,14 +64,16 @@ func parseAttachmentArray(raw string) []pipeline.GateAttachment {
 	}
 	out := make([]pipeline.GateAttachment, 0, len(items))
 	for _, item := range items {
+		// Content is a *string so a missing field or a JSON null is skipped
+		// like the map form's non-string value; an explicit "" is valid.
 		var entry struct {
-			Name    string `json:"name"`
-			Content string `json:"content"`
+			Name    string  `json:"name"`
+			Content *string `json:"content"`
 		}
-		if err := json.Unmarshal(item, &entry); err != nil {
+		if err := json.Unmarshal(item, &entry); err != nil || entry.Content == nil {
 			continue
 		}
-		if att, ok := newAttachment(entry.Name, entry.Content); ok {
+		if att, ok := newAttachment(entry.Name, *entry.Content); ok {
 			out = append(out, att)
 		}
 	}

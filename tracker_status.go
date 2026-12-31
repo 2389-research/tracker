@@ -36,7 +36,7 @@ func RunStatusTimeline(runDir string) ([]StatusEntry, error) {
 
 	var out []StatusEntry
 	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxActivityLineBytes)
 	for scanner.Scan() {
 		if e, ok := parseStatusLine(scanner.Text()); ok {
 			out = append(out, e)

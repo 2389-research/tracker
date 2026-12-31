@@ -71,7 +71,7 @@ func scanCostDomination(ctx context.Context, runDir string) *costDomination {
 func scanPeakCost(ctx context.Context, f io.Reader) (costLogEntry, bool) {
 	var peak costLogEntry
 	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxActivityLineBytes)
 	for scanner.Scan() {
 		if ctx != nil && ctx.Err() != nil {
 			return peak, false
