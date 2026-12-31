@@ -65,11 +65,12 @@ func New(apiKey string, opts ...Option) *Adapter {
 	// Strip surrounding quotes that may be embedded in env var values.
 	a.apiKey = strings.Trim(a.apiKey, "\"'")
 	a.baseURL = strings.Trim(a.baseURL, "\"'")
-	// Normalize base URL: strip trailing /v1 suffix since chatCompletePath
-	// already includes the /v1 prefix. Environment variables conventionally
-	// include /v1 (e.g. http://localhost:9999/v1), which would cause a double
-	// /v1/v1 path without this normalization.
-	a.baseURL = strings.TrimSuffix(a.baseURL, "/v1")
+	// Normalize base URL: strip any trailing slash, then a trailing /v1 suffix,
+	// since chatCompletePath already includes the /v1 prefix. Environment
+	// variables conventionally include /v1 (e.g. http://localhost:9999/v1)
+	// and may carry a trailing slash (https://api.meta.ai/v1/), which would
+	// otherwise request //v1/chat/completions or a double /v1/v1 path.
+	a.baseURL = strings.TrimSuffix(strings.TrimRight(a.baseURL, "/"), "/v1")
 	return a
 }
 
@@ -120,8 +121,20 @@ func (a *Adapter) Complete(ctx context.Context, req *llm.Request) (*llm.Response
 
 	resp.Provider = "openai-compat"
 	resp.Latency = time.Since(start)
+	resp.RateLimit = compatRateLimit(httpResp.Header)
 
 	return resp, nil
+}
+
+// compatRateLimit reads x-ratelimit-* response headers into a RateLimitInfo
+// (nil when absent). Compat endpoints (Meta included) send the OpenAI header
+// names but no reset header, so the reset lookup name is empty and ResetAt
+// stays nil when no reset header is present.
+func compatRateLimit(h http.Header) *llm.RateLimitInfo {
+	return llm.RateLimitFromHeaders(h,
+		"x-ratelimit-remaining-requests", "x-ratelimit-limit-requests",
+		"x-ratelimit-remaining-tokens", "x-ratelimit-limit-tokens",
+		"", llm.ResetDuration)
 }
 
 // Close releases resources held by the adapter.

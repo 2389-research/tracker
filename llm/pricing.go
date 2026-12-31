@@ -137,18 +137,24 @@ func ModelContextWindow(provider, model string) int {
 		}
 		model, provider = concrete, prov
 	}
-	p, ok := lookupModelPrice(provider, model)
+	p, ok := lookupContextWindowPrice(provider, model)
 	if !ok || p.ContextWindow <= 0 {
 		return 0
 	}
 	return p.ContextWindow
 }
 
-// lookupModelPrice resolves a dippin pricing entry provider-first, falling back
-// to a bare model lookup when provider is empty.
-func lookupModelPrice(provider, model string) (pricing.ModelPrice, bool) {
+// lookupContextWindowPrice resolves a dippin pricing entry provider-first and
+// falls back to the model-only lookup when the provider-scoped entry is
+// missing or carries no context window. A custom-gateway provider such as
+// openai-compat returns ok=true with an empty ModelPrice from LookupProvider,
+// so the model-only catalog entry (e.g. meta/muse-spark-1.3) supplies the
+// window.
+func lookupContextWindowPrice(provider, model string) (pricing.ModelPrice, bool) {
 	if provider != "" {
-		return lookupProviderModel(provider, model)
+		if p, ok := lookupProviderModel(provider, model); ok && p.ContextWindow > 0 {
+			return p, true
+		}
 	}
 	return lookupModel(model)
 }
