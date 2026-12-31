@@ -88,8 +88,6 @@ After the agent-driven work (Now), from the 2026-10 competitive analysis:
 ### Backlog follow-ups from the 2026-12-31 audits
 - **#801** — the built-in freeform labeled gates (`quickfix`, `explain`) have
   no `other` edge after #721.
-- **#802** — `build_product` `ShowPlan` over the 2 MB cap silently yields zero
-  gate attachments (tail truncation → invalid JSON).
 - **#804** — the library `Config.Capture` param manifest is never written to
   `run.json`.
 

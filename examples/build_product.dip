@@ -213,8 +213,11 @@ workflow BuildProduct
     label: "Show Plan for Review"
     timeout: 10s
     # The JSON payload (escaped content) is slightly larger than the raw plan +
-    # coverage table. Raise the cap to 2MB so a large plan isn't clipped before
-    # the operator sees it at ApprovePlan (PR #414 review).
+    # coverage table. ShowPlan guards its own payload under the ApprovePlan
+    # gate's 1 MiB attachment-total cap (BUDGET in ShowPlan.sh, truncating
+    # large documents with a marker instead of emitting JSON the gate would
+    # empty out); the 2 MiB output_limit stays as a backstop above it, so a
+    # large plan still reaches the operator at ApprovePlan (#802).
     output_limit: 2097152
     writes: gate_attachments
     command_file: scripts/build_product/ShowPlan.sh

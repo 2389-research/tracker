@@ -13,6 +13,25 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`build_product` `ShowPlan` keeps an oversized plan inside the ApprovePlan
+  gate's attachment caps (#802).** The rendered `gate_attachments` JSON is
+  bounded to 1,048,576 bytes (1 MiB, matching the gate's total attachment
+  cap; the tool node's 2 MiB output cap remains a backstop), and no single
+  document may exceed the gate's 256 KiB per-attachment cap. When a payload
+  is over budget, `ShowPlan` re-emits it with a per-document raw cap of
+  170,000 bytes (6 × 170,000 fits the 1 MiB total with room for the markers),
+  keeping each document's head — backed off to a UTF-8 rune boundary so a
+  multibyte rune is never split — and appending a
+  `_… truncated: kept first N of M bytes …_` marker. The cap halves for up to
+  four tries (which always fits with these constants); a single summary
+  attachment naming each file and its byte size remains as a last-resort
+  fallback that the shipped constants never reach. Under the budget the
+  output is byte-identical to before. An oversized plan can no longer reach
+  `ApprovePlan` as tail-truncated invalid JSON with zero attachments, or leave
+  documents emptied past the gate's caps.
+
 ## [0.84.0] - 2026-12-31
 
 ### Added
