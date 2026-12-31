@@ -22,6 +22,9 @@ Each node solves a single well-scoped problem. Carrying a full conversation hist
 | `episode_summary` | agent (codergen) handler | Summary of tool attempts/outcomes from the most recent agent session |
 | `episode_summaries` | agent (codergen) handler | JSON array of accumulated prior `episode_summary` values for retries/resumes |
 | `permission_denied` | agent (codergen) handler | Claude Code tool calls refused on a node that failed for them (#676/#749): count and tool names, e.g. `2: Bash, Write` (with `(+N more)` past 10 refusals). Cleared to `""` by every other codergen (agent) outcome path; tool and human nodes leave it unchanged, like `node_cost_exceeded`. |
+| `node_cost_exceeded` / `node_no_progress` | agent (codergen) handler | `"true"` when a per-node `max_cost_usd` ceiling or the no-progress detector halted the session (#304/#531). |
+| `branch_id` | parallel handler | The parallel branch's target node ID, seeded into each branch's isolated context (#420). Engine-set and author-controlled (never LLM output); safe-key allowlisted for `tool_command`. |
+| `gate_attachments` | workflow context | Default context key a `wait.human` gate reads its named attachments JSON from (overridable by the node's `attachments_key` attr, #788). |
 | `outcome` | every handler | `success` / `fail` / `retry` for the node that just ran (engine-level runs can also terminate with `budget_exceeded`). "Escalation" is not an outcome — it's a routing convention on top of `fail`; see [`engine.md#escalate`](./engine.md#escalate). |
 | `preferred_label` | human handler | Label the user selected on a labeled gate |
 | `human_response` | human handler | Freeform text the user typed at a gate |
@@ -63,6 +66,7 @@ Agent prompts and conditions can interpolate any context key. **Tool commands ha
 
 **Safe keys in tool commands:**
 - `outcome`, `preferred_label`, `human_response`, `interview_answers` (handler-written, user-controlled)
+- `branch_id` (#420) — engine-set to the parallel branch's target node ID (author-controlled, never LLM output)
 - All `graph.*` keys (author-defined in the workflow)
 - All `params.*` keys (declared in workflow `vars`, optionally overridden via `--param`)
 
@@ -73,6 +77,8 @@ Agent prompts and conditions can interpolate any context key. **Tool commands ha
 - `parallel.results` — LLM-generated, unsafe
 - `inputs.*` — caller-supplied, untrusted by construction (the whole namespace is blocked; #553). dippin lints a `${inputs.*}` reference inside a `command:` as **DIP157**.
 - Any other LLM-origin context keys
+
+On resume, the checkpoint's safe keys are marked shell-untrusted (#714): `${ctx.<key>}` in a tool command fails closed until a live node re-derives the value (a same-value write-back does not launder the mark); prompt expansion and edge routing are unchanged.
 
 If a tool command tries to interpolate a blocked key, the placeholder is replaced with an empty string. To safely use LLM output in a tool command, follow the **[Returning custom data from a node](#returning-custom-data-from-a-node)** pattern: have the agent write output to a file, then read the file in the tool command. See CLAUDE.md's **"Tool node safety"** section for detailed patterns and safety rationales.
 
@@ -126,7 +132,7 @@ Runtime contract:
     3. **Balanced-brace scan** — no fences, but a top-level `{…}` span exists in mixed prose. The scanner finds the first balanced span (skipping `{` inside `[…]` arrays and inside JSON string values) that parses as a JSON object.
     4. **Single-key prose fallback** — only when no JSON object was found by any prior step AND the node declares exactly one writes key, the raw response is stored under that key with a `writes_warning` set in the context. The fallback value is capped at 8 KiB. Multi-key writes do not fall back — prose can't be distributed across multiple keys.
 - Every declared key must be present in the extracted JSON. A model that returns valid JSON missing the declared key hard-fails the node with a specific `writes_error` ("contained extractable JSON but failed the writes contract") — the prose fallback does NOT fire in this case, since the model intentionally produced JSON.
-- `writes:` keys cannot collide with the `tool_command` safe-key allowlist (`outcome`, `preferred_label`, `human_response`, `interview_answers`). The runner rejects such declarations at runtime to prevent LLM output from landing in reserved names that bypass shell-input sanitization.
+- `writes:` keys cannot collide with a runtime-reserved name: the `tool_command` safe-key allowlist (`outcome`, `preferred_label`, `human_response`, `interview_answers`, `branch_id`), the writes signal keys (`writes_error`/`writes_warning`), `marker_grep` keys (`tool_marker`/`tool_marker_error`), the route sentinel (`tool_route`), the permission-denial signal (`permission_denied`), and the caller-input namespace (`inputs.*`). The runner rejects such declarations at runtime to prevent LLM output from landing in reserved names that bypass shell-input sanitization.
 - String fields are stored as plain strings; non-strings are stored as compact JSON text.
 - Extra produced fields (in the JSON but not declared) are allowed and surfaced via `writes_warning`.
 - Two reserved context keys carry the cascade signal: `writes_error` (hard failure — the node returned `OutcomeFail`) and `writes_warning` (cascade healed but with caveats — extras present, fallback used). Both are plain context keys; downstream nodes can branch on them via `${ctx.writes_error}` / `${ctx.writes_warning}`.

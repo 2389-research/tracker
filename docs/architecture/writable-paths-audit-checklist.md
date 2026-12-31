@@ -94,6 +94,14 @@ matcher never expands them), a `..` segment like `workspace/../**` (which
 Windows-absolute entries, and unsupported doublestar / malformed character
 classes.
 
+**Example (#280).** The Landlock Bash tier bounds the subprocess to the
+directory ancestor of a glob's static prefix, so a glob whose final segment is
+not `**` (a plain file path, leaf wildcard, trailing-slash directory, or `**`
+with a suffix) is refused at start while bash is available
+(`execpkg.IsFileScopedGlob`). The in-process matcher accepts those shapes; only
+the Bash tier cannot express them exactly, so `tool_access: read_only|none`
+removes bash and admits them.
+
 **Audit prompt.** For every glob shape the validator now accepts (or newly
 accepts), what exactly does the matcher — and the Landlock static-prefix
 bounding — do with it? Enumerate: braces, glued metachars, multiple `**`,

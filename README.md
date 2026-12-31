@@ -67,15 +67,15 @@ Sequential milestone builder: read a SPEC.md, decompose into milestones, impleme
 
 ```mermaid
 graph LR
-    ReadSpec --> Decompose --> ApprovePlan
-    ApprovePlan -->|approve| PickNext
-    PickNext -->|milestone N| Implement --> Test
-    Test -->|pass| Verify --> MarkDone --> PickNext
-    Test -->|fail| Fix --> Test
-    Test -->|escalate| EscalateMilestone
-    EscalateMilestone -->|mark done| MarkDone
+    Setup --> EnsureEnv --> SpecLint --> ReadSpec --> Decompose --> ShowPlan --> ApprovePlan
+    ApprovePlan -->|approve| PickNextMilestone
+    PickNextMilestone -->|milestone N| Implement --> CommitIfDirty --> TestMilestone
+    TestMilestone -->|pass| VerifyMilestone --> MarkMilestoneDone --> PickNextMilestone
+    TestMilestone -->|fail| FixMilestone --> TestMilestone
+    TestMilestone -->|escalate| EscalateMilestone
+    EscalateMilestone -->|mark done| MarkMilestoneDone
     EscalateMilestone -->|retry| Implement
-    PickNext -->|all done| CrossReview --> FinalBuild --> FinalSpec --> Cleanup --> Done
+    PickNextMilestone -->|all done| CheckMilestoneOutputs --> ClearStaleReviews --> ComputeReviewDiff --> ReviewParallel --> ReviewJoin --> FinalBuild --> FinalSpecCheck --> Cleanup --> FinalCommit --> Done
 ```
 
 **Environment bootstrap and the deny-by-default test gate.** Right after `Setup`, `EnsureEnv` runs the first found of `build-setup.sh` / `.build/setup.sh` / `scripts/build-setup.sh` — a hook the seed repo or operator ships to pin toolchains and dependencies (a `.venv`, `npm ci`, `go mod download`) — before any agent runs; no hook is fine, a failing hook stops the run at `AbortRun` with the hook's log replayed (`.tracker/env-bootstrap.log` / `.status`), so milestones never build against a partial environment. `TestMilestone` is then green only when a real oracle ran — a suite that executed a *positive* number of tests, or a project Makefile `ci`/`check`/`lint`/`test` target. In milestone mode the Go and Rust suites are scoped to what the milestone changed since its start SHA in the worktree (uncommitted edits, untracked files and deletions included): `go test` runs the changed packages plus their reverse dependents (a Go stack with no changed `.go` files, or whose changed `.go` files resolve to no package — `testdata/`, a single-file build-tag-excluded package, a nested module — is skipped too; only an unknown milestone base, an unreadable `go list` or a scope over 64 packages falls back to `./...`), and `cargo test -p <crate>` runs the crates owning the changed `.rs` files (nearest ancestor `Cargo.toml` with a `[package]`; a stack with no changed `.rs`, or whose changed `.rs` resolve to no crate, is skipped — only an unknown milestone base falls back to the whole workspace) — so a milestone that authored no test of its own cannot green on a prior milestone's passing suite; `FinalBuild` always runs the whole tree. A tree with no runnable oracle (a milestone-1 scaffold, a suite that ran zero tests, a pytest run that collected nothing) is neither green nor red: it routes to `VerifyMilestone` as `tests-not-yet-verifiable` and the verifier decides whether the milestone legitimately needs no executable verification. Language-native lint (vet, golangci-lint, tsc, eslint, ruff, mypy, clippy) always runs but is advisory — findings are printed with an `ADVISORY:` line and never fail a milestone; only a project-declared Makefile target blocks. A bootstrap hook that must reach a private registry needs `TRACKER_PASS_ENV=1` exported in the shell that runs `tracker` (a project `.env` cannot set it — see [the env trust policy](docs/architecture/env-policy.md)): tool subprocesses (the hook included) run with `*_TOKEN` / `*_API_KEY` / `*_SECRET` / `*_PASSWORD` environment variables, `DOCKER_AUTH_CONFIG` and any variable whose value is a URL carrying credentials (an authenticated `PIP_INDEX_URL` or `NPM_CONFIG_REGISTRY`) stripped, so an `npm ci` or `pip install` against an authenticated index fails without it.
@@ -113,15 +113,17 @@ Interview-driven codebase review: describe what you want reviewed, answer struct
 
 ```mermaid
 graph LR
-    DescribeGoal --> Explore --> ScopeInterview
+    Start --> DescribeGoal --> ExploreCodebase --> GenerateScopeQuestions --> ScopeInterview
     ScopeInterview --> AnalyzeParallel
-    AnalyzeParallel --> Correctness & Security & Design
-    Correctness & Security & Design --> Join
-    Join --> Synthesize --> FindingsInterview
-    FindingsInterview --> PriorityInterview
-    PriorityInterview --> RemediationPlan --> ReviewPlan
-    ReviewPlan -->|approve| Finalize --> Done
-    ReviewPlan -->|revise| RemediationPlan
+    AnalyzeParallel --> AnalyzeCorrectness & AnalyzeSecurity & AnalyzeDesign
+    AnalyzeCorrectness & AnalyzeSecurity & AnalyzeDesign --> AnalyzeJoin
+    AnalyzeJoin --> SynthesizeFindings
+    SynthesizeFindings --> GenerateFindingsQuestions --> FindingsInterview
+    FindingsInterview --> GeneratePriorityQuestions --> PriorityInterview
+    PriorityInterview --> WriteRemediationPlan --> ReviewPlan
+    ReviewPlan -->|approve| ApplyFormat --> Done
+    ReviewPlan -->|revise| WriteRemediationPlan
+    ReviewPlan -->|reject| Done
 ```
 
 ## Built-in Workflows
@@ -207,11 +209,12 @@ Tracker checks these at startup (when you invoke `tracker <workflow>`). If the e
 
 ### Variable Interpolation
 
-Three namespaces for `${...}` syntax in prompts:
+Four namespaces for `${...}` syntax in prompts, conditions and commands:
 
 - `${ctx.outcome}` — runtime pipeline context (outcome, last_response, human_response, tool_stdout)
 - `${params.model}` — workflow-level `vars` (optionally overridden by `--param key=value` at run time, v0.19.0) and subgraph parameters passed from a parent pipeline
 - `${graph.goal}` — workflow-level attributes
+- `${inputs.name}` — a declared run input (dippin `inputs` block): text/number/bool/enum value, or the staged path for `file`/`secret`. Untrusted by construction and blocked from `tool_command` interpolation — see [Declared inputs](#architecture)
 
 Declare defaults in a top-level `vars` block and override them per-run:
 
@@ -243,7 +246,7 @@ edges
   Gate -> Loop   when ctx.tool_stdout not contains all-done
 ```
 
-Supported operators: `=`, `!=`, `contains`, `not contains`, `startswith`, `not startswith`, `endswith`, `not endswith`, `in`, `not in`, `&&`, `||`, `not`.
+Supported operators: `=`, `==`, `!=`, `<`, `<=`, `>`, `>=` (numeric, spaced), `contains`, `not contains`, `startswith`, `not startswith`, `endswith`, `not endswith`, `in`, `not in`, `matches`, `not matches` (regex), `not`, `&&` (`and`), `||` (`or`). No parentheses — `||` binds loosest, then `&&`.
 
 `ctx.tool_stdout` and `ctx.tool_stderr` capture the **tail** of a tool node's output (default cap 64KB per stream, configurable per-node via `output_limit: 256KB`; `--max-output-limit` is a hard global ceiling, default 10MB, that caps how high a per-node `output_limit` can go). Routing markers emitted at end-of-output via `printf` survive truncation by construction; `tracker diagnose` surfaces a `tool_output_truncated` suggestion when a stream was clipped so you know to raise the limit if the captured tail isn't what you expected.
 
@@ -283,12 +286,14 @@ The `working_dir` attribute is validated against path traversal and shell metach
 Five gate modes:
 
 - **Choice mode** (default): presents outgoing edge labels as a radio list. Arrow keys navigate, Enter selects.
-- **Freeform mode** (`mode: freeform`): captures text input. If the response matches an edge label (case-insensitive), it routes to that edge. Otherwise it's stored as `ctx.human_response`.
+- **Freeform mode** (`mode: freeform`): captures text input. If the response matches an edge label (case-insensitive), it routes to that edge. On a labeled gate, an unmatched reply routes to an unconditional edge labeled `other` when one is declared; if none is, the gate fails with an error naming it (#721). On an unlabeled gate it is stored as `ctx.human_response`.
 - **Hybrid mode** (automatic): when a freeform gate has labeled outgoing edges, the TUI presents a radio list of labels plus an "other" option for custom feedback. Selecting a label submits it directly; selecting "other" opens a textarea for specific instructions.
 - **Yes/No mode** (`mode: yes_no`): fixed two-option prompt. Yes maps to `OutcomeSuccess`, No maps to `OutcomeFail` — route with `when ctx.outcome = success` / `when ctx.outcome = fail` edges. Distinct from choice mode, where the outcome is always success and routing uses `preferred_label`.
 - **Interview mode** (`mode: interview`): structured multi-field form driven by upstream agent output. An agent generates markdown questions with inline options; the handler parses them into individual form fields and presents a fullscreen interview form. Answers are stored as JSON and markdown summary.
 
 Long prompts with labels (e.g., escalation gates with agent output) automatically use a fullscreen **review hybrid view**: glamour-rendered scrollable viewport on top (PgUp/PgDn to scroll), radio label selection in the middle, and an "other" freeform option at the bottom for custom retry instructions. Long prompts without labels use a **split-pane review**: scrollable viewport on top, textarea on bottom.
+
+A gate can also carry named documents as structured attachments (#788): put JSON (`[{"name","content"}]` or `{"name":"content"}`) on the context key named by the node's `attachments_key` attr (default `gate_attachments`). Each document is appended to the prompt as `===== <name> =====` and travels structurally as `gate_attachments` on the `gate_opened` event (256 KiB per attachment, 1 MiB total; over-cap content is truncated, never dropped).
 
 ```dip
 human ApproveSpec
@@ -483,6 +488,7 @@ The terminal UI shows:
 | `validation_overridden` | Run reached the success exit, but a human, autopilot, or webhook accepted a failed validation along the way. See `Result.ValidationOverrides`. | true |
 | `budget_exceeded` | A `BudgetGuard` halted the run. | false |
 | `paused_billing` | Billing/quota exhaustion halted the run in a recoverable, resumable terminal (checkpoint + preserved WIP + `tracker -r` resume). Surfaced to embedders as `RunManager.RunPaused`. | false |
+| `paused_gate` | Waiting at a human gate in pause mode (the CLI exits `4`). Answer with `tracker answer` (`tracker.Answer` for embedders); the run resumes from the gate. Surfaced to embedders as `RunManager.RunPaused`. | false |
 | `fail` | Run halted via failure. | false |
 
 The enum is open — future minor releases may add new values. Use `IsSuccess()` (or `status_class` in JSON output) instead of switching on the raw string.
@@ -655,7 +661,7 @@ tracker audit <run-id>
 | Every milestone needs fixing | known_failures has comments or bad format | Ensure bare test names only, no comments — v0.11.2 strips them automatically |
 | Build loop skips all milestones | Milestone headers don't match expected format | Use `## Milestone N: Title` format — v0.11.2 is flexible + fails loudly |
 | Tool command or setup hook can't authenticate (`pip install` / `npm ci` / `docker pull` 401) | Tool nodes, the native agent's bash tool and verify commands get `*_API_KEY` / `*_SECRET` / `*_TOKEN` / `*_PASSWORD`, `DOCKER_AUTH_CONFIG` and any value carrying a credential (a URL with a password, an `http(s)` URL with userinfo, a Docker `auths` JSON blob) stripped | Export `TRACKER_PASS_ENV=1` in the shell that runs `tracker` (a project `.env` can't set it) |
-| claude-code node fails with "Claude Code refused N tool call(s)" | A deny/ask rule in Claude Code's settings, `permissions.blockReadsOutsideWorkingDirectories`, or `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` blocked a call a headless run can't approve | Allow the call in Claude Code's settings, or set `tool_access`, `disallowed_tools` or a non-bypass `permission_mode` on the node so the refusal is expected (a stderr warning, not a failure) |
+| claude-code node fails with "Claude Code refused N tool call(s)" | A deny/ask rule in Claude Code's settings, `permissions.blockReadsOutsideWorkingDirectories`, or `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` blocked a call a headless run can't approve | Allow the call in Claude Code's settings, or set `tool_access`, `disallowed_tools` or a non-bypass `permission_mode` on the node so the refusal is expected (a stderr warning, not a failure), or set `on_permission_denial: warn` so the node finishes on its own result and a conditional edge can route on `permission_denied` |
 
 ## Cost Governance
 
@@ -674,6 +680,8 @@ result, _ := tracker.Run(ctx, source, tracker.Config{
         MaxTotalTokens: 100_000,
         MaxCostCents:   500,           // $5.00
         MaxWallTime:    30 * time.Minute,
+        StallTimeout:   10 * time.Minute, // per-node progress ceiling
+        SleepAware:     true,             // ignore laptop-suspend spans
     },
 })
 // IsSuccess() returns true for {success, validation_overridden}; classify by
@@ -716,6 +724,7 @@ workflow MyPipeline
     max_total_tokens: 100000
     max_cost_cents:   500
     max_wall_time:    30m
+    stall_timeout:    10m
 ```
 
 Explicit library/CLI values still win over the `.dip` defaults.
@@ -724,7 +733,10 @@ Prices come from [dippin-lang](https://github.com/2389-research/dippin-lang)'s
 `pricing` catalog at the version pinned in `go.mod` (v0.84.0), so a new or
 repriced model is adopted by bumping that pin; the full table is on the
 [models page](https://2389-research.github.io/tracker/models.html). A model the
-catalog doesn't price costs $0 with one warning. The catalog holds one price
+catalog doesn't price costs $0 with one warning; when a dollar ceiling is set,
+the run also emits one `warning` event per distinct unpriced model at start
+(the ceiling cannot bound usage priced at $0 — `--max-tokens` still does), and
+`tracker doctor <pipeline.dip>` warns too. The catalog holds one price
 per model, so prompts above a provider's long-context threshold (Haiku 5.5 above
 100K tokens, GPT-6 above 272K) bill higher than Tracker estimates; leave
 headroom in `--max-cost` for long-context runs (dippin-lang#329).
@@ -917,6 +929,8 @@ tracker update                   Self-update to the latest GitHub release
 tracker version                  Show version information
 ```
 
+`tracker --help` lists the common flags and the three `--profile` presets; `tracker --help-all` prints the full grouped flag reference.
+
 **Flags:**
 - `-w, --workdir` — working directory (default: current)
 - `-r, --resume` — resume a previous run by ID
@@ -929,6 +943,7 @@ tracker version                  Show version information
 - `--autopilot-model <model>` — the model that judge uses (default: the default provider's autopilot model); set a model your plan serves when `TRACKER_OPENAI_AUTH=chatgpt`
 - `--auto-approve` — deterministically accept every human gate (no LLM)
 - `--gates auto|console|pause` — how gates are answered when no automation flag is set: `auto` (default) is the TUI at a terminal and pause without one (or with `--json`); `console` reads stdin; `pause` always pauses. A paused run exits `4`; answer it with `tracker answer`
+- `--profile interactive|overnight|ci` — apply a named flag preset (`overnight`: `--no-tui`, `--autopilot mid`, `--max-wall-time 8h`, `--sleep-aware-budget`; `ci`: `--no-tui`, `--json`, `--auto-approve`, `--max-wall-time 1h`, `--fail-on-override`; `interactive` is the default). An explicitly passed flag always wins over the profile; precedence is workflow `defaults:` < `--profile` < explicit flags
 - `--param key=value` — override a declared workflow var at run time (repeatable)
 - `--artifact-dir` — override the node state directory (default: `<workdir>/.tracker/runs`); `-r` resolves the run there and fails if it is not there, so resume with the same `--artifact-dir` (and `-w`) the run used; the printed resume command includes both
 - `--max-tokens` — halt if total tokens across the run exceed this value (0 = no limit)

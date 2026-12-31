@@ -79,8 +79,12 @@ Unknown kinds return `ErrUnknownNodeKind`.
 | `ResponseSchema` | `response_schema` | v0.16.0 |
 | `Backend` | `backend` | |
 | `WorkingDir` | `working_dir` | |
-| `Params[backend, acp_agent, mcp_servers, allowed_tools, disallowed_tools, max_budget_usd, permission_mode]` | same keys | Backend selection from generic params. Only these keys are promoted; see `extractAgentBackendAttrs`. |
-| any other `Params[k]` | `k` | Generic pass-through for backend-specific / future keys. **Typed fields take precedence** — `Params["model"]` will not overwrite an already-set `llm_model` because `_, exists := attrs[k]; !exists` guards the write. |
+| `ToolAccess` | `tool_access` | Typed field wins over `Params["tool_access"]` (issue #366). |
+| `WritablePaths` | `writable_paths` | Comma-joined. A present-but-empty value (`Params["writable_paths"]`) is preserved as `""` so the runtime fail-closes rather than going unbounded. |
+| `WritablePathsMode` | `writable_paths_mode` | Typed IR field (dippin-lang v0.75.0, #307) wins over the legacy `params: writable_paths_mode:` spill; validated fail-closed by `validateWritablePathsModeAttr`. |
+| `LastResponseTruncate` | `last_response_truncate` | Decimal int; caps the injected previous response (issue #56). |
+| `Params[backend, acp_agent, mcp_servers, allowed_tools, disallowed_tools, max_budget_usd, permission_mode, tool_access]` | same keys | Backend selection from generic params. Only these keys are promoted; see `extractAgentBackendAttrs`. |
+| any other `Params[k]` | `k` | Generic pass-through for backend-specific / future keys — e.g. `on_permission_denial` (#749) and `deterministic_restart_limit` (#767), both validated fail-closed at load time. **Typed fields take precedence** — `Params["model"]` will not overwrite an already-set `llm_model` because `_, exists := attrs[k]; !exists` guards the write. |
 
 ### `HumanConfig` (`extractHumanAttrs`)
 
@@ -94,12 +98,18 @@ Unknown kinds return `ErrUnknownNodeKind`.
 | `Timeout` | `timeout` (v0.19.0) |
 | `TimeoutAction` | `timeout_action` (v0.19.0) |
 
+`attachments_key` (#788) has no typed `ir.HumanConfig` field yet; the handler reads the raw node attr (programmatic/DOT graph builders can set it).
+
 ### `ToolConfig` (`extractToolAttrs`)
 
 | IR field | Attr key |
 |----------|----------|
 | `Command` | `tool_command` |
 | `Timeout` | `timeout` |
+| `MarkerGrep` | `marker_grep` |
+| `RouteRequired` | `route_required` (`"true"` when set) |
+| `OutputLimit` | `output_limit` |
+| `Outputs` | `outputs` (comma-joined) |
 
 ### `ParallelConfig` (`extractParallelAttrs`)
 
@@ -110,6 +120,10 @@ Unknown kinds return `ErrUnknownNodeKind`.
 | `Branches[i].Model` | `branch.<i>.llm_model` |
 | `Branches[i].Provider` | `branch.<i>.llm_provider` |
 | `Branches[i].Fidelity` | `branch.<i>.fidelity` |
+| `Branches[i].ToolAccess` | `branch.<i>.tool_access` |
+| `Branches[i].WritablePaths` | `branch.<i>.writable_paths` (comma-joined) |
+| `Branches[i].WritablePathsMode` | `branch.<i>.writable_paths_mode` (validated fail-closed) |
+| `Branches[i].LastResponseTruncate` | `branch.<i>.last_response_truncate` |
 
 ### `FanInConfig` (`extractFanInAttrs`)
 
@@ -191,9 +205,13 @@ Pure routing — no config to extract.
 | `CacheTools` | `cache_tool_results` |
 | `Compaction` | `context_compaction` |
 | `OnResume` | `on_resume` |
+| `OnFailure` | `fallback_target` (graph-level default failure route, #309) |
 | `MaxTotalTokens` | `max_total_tokens` (v0.19.0 — budget guard input) |
 | `MaxCostCents` | `max_cost_cents` (v0.19.0) |
 | `MaxWallTime` | `max_wall_time` (v0.19.0) |
+| `StallTimeout` | `stall_timeout` |
+| `ToolCommandsAllow` | `tool_commands_allow` |
+| `ToolDenylistAdd` | `tool_denylist_add` |
 
 `extractWorkflowVars` walks `Workflow.Vars` (workflow params) and writes each entry as `params.<key>` via `pipeline.GraphParamAttrKey` — this is the storage shape that `ExpandVariables`'s `params` namespace reads. CLI `--param key=value` flags apply overrides through `ApplyGraphParamOverrides`, which refuses keys that weren't declared in `vars`.
 
@@ -280,7 +298,7 @@ Two invariants from CLAUDE.md that the adapter's shape supports:
 
 ## Integration points
 
-- **Callers**: `tracker.NewEngine` (via `pipeline.LoadDippinSource`) parses `.dip` text, then calls `FromDippinIR`. `cmd/tracker/resolve.go` resolves bare names to `.dip` files before calling the library.
+- **Callers**: `tracker.NewEngine` (via `pipeline.LoadDippinWorkflow` / `LoadDippinWorkflowFS`) parses `.dip` text, then calls `FromDippinIR`. `cmd/tracker/resolve.go` resolves bare names to `.dip` files before calling the library.
 - **Downstream**: the resulting `*pipeline.Graph` feeds the validator (`pipeline/validate*.go`), tracker-specific lint (`pipeline/lint_tracker.go` for TRK1XX), and the engine (`pipeline/engine.go`). DIP-coded lint (DIP1XX) is owned by `dippin-lang/validator.Lint()` and surfaces through `Graph.LintWarnings`, which the adapter does not populate itself — `LoadDippinWorkflowFromIR` does, before returning the graph.
 - **Subgraph loading**: workflow files that reference external subgraphs trigger `pipeline/dippin_load.go`, which recursively adapts each referenced file so handler attribute keys match across levels.
 

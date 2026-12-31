@@ -17,8 +17,6 @@ This page is the operator-facing setup guide.
 
 ## Precedence
 
->
-
 Base URL resolution consults three sources, in order:
 
 1. **Per-provider `<PROVIDER>_BASE_URL`** (`ANTHROPIC_BASE_URL`,
@@ -26,10 +24,10 @@ Base URL resolution consults three sources, in order:
    unconditionally. Use it to surgically override one provider while leaving the
    rest on the gateway.
 2. **The gateway URL + kind-dependent suffix** — the gateway fallback. The URL
-   comes from `Config.GatewayURL` (library, passed programmatically) first, then
-   the `TRACKER_GATEWAY_URL` env var; likewise `Config.GatewayKind` then
-   `TRACKER_GATEWAY_KIND`. The `--gateway-url` / `--gateway-kind` CLI flags set
-   those env vars.
+   comes from `Config.GatewayURL` (library, and the `--gateway-url` CLI flag,
+   which sets this per-run Config field) first, then the `TRACKER_GATEWAY_URL`
+   env var; likewise `Config.GatewayKind` (and `--gateway-kind`) then
+   `TRACKER_GATEWAY_KIND`.
 3. **Empty** — the provider SDK's own default endpoint.
 
 So a per-provider base URL always beats gateway routing for that provider.

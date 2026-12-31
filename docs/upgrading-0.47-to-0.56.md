@@ -44,7 +44,7 @@ go test ./...
 ```
 
 Then **recalibrate any cost/token budgets** against one real run (see
-[Cost & budgets](#cost--budgets-recalibrate)).
+[Cost & budgets](#cost--budgets--recalibrate)).
 
 ---
 

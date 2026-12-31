@@ -112,6 +112,17 @@ sequenceDiagram
 - Attempts to match the freeform text against an edge label via
   `matchFreeformLabel` (case-insensitive, trimmed); sets `PreferredLabel`
   when a match is found.
+- **Unmatched replies on a labeled gate (#721).** When no label matches and
+  the gate has labeled outgoing edges, the engine never picks an edge by
+  lexical target order. It routes to the first unconditional outgoing edge
+  labeled `other` (or whose `choice:` routing key is `other`, case-insensitive)
+  if one is declared; otherwise the gate fails with an error naming the missing
+  `other` edge. Both paths emit `conditional_fallthrough` with
+  `edge_priority: other` for `tracker diagnose`. A zero-question interview
+  gate's freeform fallback is covered the same way (`Outcome.FreeformReply`).
+  Existing workflows that rely on arbitrary typed text at a labeled gate must
+  add an `other`-labeled edge. A freeform gate with no labeled edges keeps the
+  plain behaviour: the text is stored as `human_response`.
 
 ### Yes/No
 
@@ -158,11 +169,11 @@ count).
 
 | Interviewer | Source | Use |
 |-------------|--------|-----|
-| `ConsoleInterviewer` | `human.go` | Stdin/stdout interactive prompts (non-TUI). |
+| `ConsoleInterviewer` | [interviewer_console.go](../../../pipeline/handlers/interviewer_console.go) | Stdin/stdout interactive prompts (non-TUI). |
 | `TUIInterviewer` | `tui/` | Default interactive mode. Implements `InterviewInterviewer` + `LabeledFreeformInterviewer`. |
 | `AutoApproveInterviewer` / `AutoApproveFreeformInterviewer` | `human.go` | Deterministic — picks `default_choice`, first option, or "Yes". Used by `--auto-approve`. |
-| `CallbackInterviewer` | `human.go` | Delegates `Ask` to a callback function. Used by test harnesses. |
-| `QueueInterviewer` | `human.go` | Returns pre-seeded answers in order. Used by test fixtures. |
+| `CallbackInterviewer` / `QueueInterviewer` | [interviewer_callback.go](../../../pipeline/handlers/interviewer_callback.go) | Test harness / fixtures: delegate `Ask` to a callback, or return pre-seeded answers in order. |
+| `PausingInterviewer` | [interviewer_pausing.go](../../../pipeline/handlers/interviewer_pausing.go) | Pause mode (#732): records a `pipeline.PausedGate` for `tracker answer` instead of waiting. |
 | `AutopilotInterviewer` | [autopilot.go](../../../pipeline/handlers/autopilot.go) | LLM-backed decisions with one of four personas. |
 | `ClaudeCodeAutopilotInterviewer` | [autopilot_claudecode.go](../../../pipeline/handlers/autopilot_claudecode.go) | Autopilot via the `claude` CLI subprocess. |
 | `WebhookInterviewer` | [webhook_interviewer.go](../../../pipeline/handlers/webhook_interviewer.go) | POSTs gates to an external URL and blocks on a signed callback. |
@@ -178,15 +189,18 @@ From `CLAUDE.md` § Autopilot mode:
   - `mid` (default) — balanced; treats decisions like a senior engineer.
   - `hard` — high quality bar; scrutinize, push back on gaps.
   - `mentor` — always approve + provide detailed feedback in reasoning.
-- Uses structured JSON output: `{"choice": "...", "reasoning": "..."}`.
-  `response_format: json_object` is set on the underlying LLM call.
+- Uses prompt-constrained JSON (`{"choice": "...", "reasoning": "..."}`),
+  parsed by `extractJSONObject` / `parseDecision` with one retry on a parse
+  failure; no `response_format` field is set on the request.
 - **Provider errors hard-fail** per CLAUDE.md — only parse failures fall
   back to the default choice.
 - `--backend claude-code` routes autopilot through
   `ClaudeCodeAutopilotInterviewer`, which shells out to `claude` — no API
   key needed.
-- Default model is the cheapest of the configured provider via
-  `Client.DefaultProvider()`; override with `WithAutopilotModel`.
+- Default model is picked by `resolveModel` from a per-provider cheap-model
+  table keyed by `Client.DefaultProvider()` (`claude-sonnet-4-6`,
+  `gpt-4.1-mini`, `gemini-2.5-flash`), falling back to `claude-sonnet-4-6`;
+  override with `WithAutopilotModel`.
 
 ## Webhook mode
 
@@ -331,10 +345,10 @@ not stop them.
 | Mode | Status | PreferredLabel | ContextUpdates |
 |------|--------|----------------|----------------|
 | choice | `OutcomeSuccess` | selected label | — |
-| freeform | `OutcomeSuccess` | matched label (if any) | `human_response`, `response.<nodeID>` |
+| freeform | `OutcomeSuccess` | matched label (if any); otherwise the `other` edge on a labeled gate, or the gate fails with an error | `human_response`, `response.<nodeID>` |
 | yes_no | `OutcomeSuccess` (Yes) or `OutcomeFail` (No) | `"Yes"` or `"No"` | — |
 | interview | `OutcomeSuccess`, or `OutcomeFail` on cancel | — | `answers_key` (JSON), `human_response` (summary), `response.<nodeID>` |
-| interview (fallback) | `OutcomeSuccess` | matched label (if any) | `human_response`, `response.<nodeID>`, `answers_key` (same as response) |
+| interview (fallback) | `OutcomeSuccess` (`FreeformReply`) | matched label (if any); same unmatched `other` / fail rule on a labeled gate (#721) | `human_response`, `response.<nodeID>`, `answers_key` (same as response) |
 
 On timeout with `timeout_action=default` and a `default_choice` set, the
 handler returns `OutcomeSuccess` with `PreferredLabel=<default>` and
@@ -343,16 +357,19 @@ writes `human_response=<default>`. Without a default: `OutcomeFail` with
 
 ## Events emitted
 
-The handler emits no pipeline events directly — the engine emits
-`EventStageStarted` / `Completed` / `Failed` around the `Execute` call.
-However, the cancel path in interview mode is a specific concern:
+The handler emits `EventGateOpened` / `EventGateResolved` (correlated by
+`GateDetail.GateID`) through the pipeline event handler when one is wired
+(`WithHumanPipelineEmitter`); the engine emits `EventStageStarted` /
+`Completed` / `Failed` around `Execute`. The cancel path in interview mode
+is a specific concern:
 
 - All modal content types in the TUI must implement `Cancellable` so
   Ctrl+C calls `Cancel()` to close reply channels.
 - **Never block a handler goroutine on a channel with no cancellation
-  path**. This is why the withTimeout/withTimeoutOutcome helpers exist:
-  they race the user's response against the configured timeout so the
-  handler can exit cleanly.
+  path**. Gate timeouts use `runGate` (`human_gate_call.go`), which derives a
+  per-gate cancelable context and cancels only that gate on timeout so
+  context-aware interviewers unblock; legacy interviewers without a
+  `*Context` method get `Cancel()`/`Close()` as the fallback.
 
 ## Edge cases and gotchas
 
@@ -364,11 +381,11 @@ However, the cancel path in interview mode is a specific concern:
   raw `default` attr only. `HumanConfig.DefaultChoice` (the typed
   accessor) unifies the two by preferring `default_choice` with fallback
   to `default` — used by timeout handling.
-- **Timeout goroutine leaks are accepted.** `withTimeout` doesn't cancel
-  the inner `Interviewer.Ask` call on timeout — the goroutine runs until
-  the underlying I/O unblocks. Documented in
-  [withTimeout](../../../pipeline/handlers/human.go) as a deliberate
-  tradeoff to keep the `Interviewer` interface minimal.
+- **Timeouts are per-gate.** `runGate` cancels only that gate's context, so
+  context-aware interviewers unblock; a legacy interviewer (no `*Context`
+  method) is told to cancel via `Cancel()`/`Close()`, and one that ignores
+  cancellation can leave its call goroutine blocked. The old `withTimeout`
+  helper no longer exists.
 - **Freeform mode + no `FreeformInterviewer`** is an error. The handler
   checks interface assertion and returns a hard error if the configured
   interviewer doesn't support freeform input.
@@ -422,6 +439,9 @@ top-level context keys via `writes`.
   handler core
 - [`pipeline/handlers/human_attachments.go`](../../../pipeline/handlers/human_attachments.go)
   — gate attachment parsing, bounds and prompt rendering (#788)
+- [`pipeline/handlers/interviewer_pausing.go`](../../../pipeline/handlers/interviewer_pausing.go) /
+  [`human_gate_pause.go`](../../../pipeline/handlers/human_gate_pause.go) —
+  pause-mode interviewer and the subgraph/manager_loop refusal (#732)
 - [`pipeline/handlers/autopilot.go`](../../../pipeline/handlers/autopilot.go)
   — LLM autopilot
 - [`pipeline/handlers/webhook_interviewer.go`](../../../pipeline/handlers/webhook_interviewer.go)

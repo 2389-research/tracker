@@ -126,7 +126,13 @@ in `stack.child.exit_status` for inspection and routing. The handler itself
 always returns `OutcomeFail` for non-success children because handler-level
 outcomes must be from the handler-outcome set (`success`/`fail`/`retry`) —
 engine-level statuses would be misinterpreted by the parent engine's outcome
-switch.
+switch. One exception: a child that ends **paused** returns its `PauseError`
+to the parent (`stack.child.status = "paused"`), so a billing pause pauses the
+parent at the manager-loop node and `tracker -r` re-runs it. In pause mode a
+human gate inside a `manager_loop` child fails closed (routable `OutcomeFail`),
+because re-running the child would regenerate the question (#732). The child
+inherits the parent's run id (#718), so its events and trace correlate with
+the parent run.
 
 ### Stop Condition Semantics
 
@@ -138,7 +144,7 @@ exit ("I've seen enough"), not a failure. Pipelines can distinguish this via
 
 | Key | Values | Description |
 |-----|--------|-------------|
-| `stack.child.status` | `running`, `success`, `failed`, `error`, `cancelled`, `max_cycles_exceeded`, `stop_condition_met`, `stop_condition_invalid`, `steer_condition_invalid` | Current child lifecycle state |
+| `stack.child.status` | `running`, `success`, `failed`, `error`, `cancelled`, `paused`, `max_cycles_exceeded`, `stop_condition_met`, `stop_condition_invalid`, `steer_condition_invalid` | Current child lifecycle state (`paused` = child ended in a billing/gate pause; the parent returns its `PauseError`) |
 | `stack.child.cycles` | integer string | Number of poll ticks elapsed |
 | `stack.child.exit_status` | outcome string | Raw outcome status from child engine |
 

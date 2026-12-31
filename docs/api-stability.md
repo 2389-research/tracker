@@ -14,16 +14,28 @@ are auto-wired from `Config`. Its stable entry points are:
 
 - **Run / construct:** `Run`, `NewEngine`, `NewEngineWithContext`,
   `NewEngineFromGraph`, `ParseSource` (the graph-in-hand seam for embedders
-  that mutate node attrs before `NewEngineFromGraph`), and the `Config` wiring struct.
+  that mutate node attrs before `NewEngineFromGraph`), `NewLLMClient`, and the
+  `Config` wiring struct.
 - **Inspect:** `Diagnose` / `DiagnoseMostRecent`, `Doctor`, `Audit`,
-  `ListRuns`, `Simulate` / `SimulateGraph`, `EstimateRun`, `AnalyzeTestFidelity`,
+  `ListRuns`, `MostRecentRunID`, `RunStatusTimeline`, `Simulate` /
+  `SimulateGraph`, `EstimateRun`, `AnalyzeTestFidelity`, `AnalyzeTestReachability`,
   `DetectTestRaces`, `ClassifyFailure`.
+- **Inputs:** `DescribeInputs`, `ValidateInputs`, `StringInput`, `FileInput`,
+  `FileInputBytes`, `SecretInput`, `Config.Inputs`, `InputValidationError`.
 - **Resolve:** `ResolveRunDir`, `ResolveBudgetLimits`, `ResolveProviderBaseURL`
-  (+ `…Strict`), `ResolveActivityLogPath`, `ResolveCheckpoint` / `ResolveCheckpointIn`, `ResolveSource`,
+  (+ `…Strict`), `ErrGatewayRouteRefused`, `ResolveActivityLogPath`,
+  `ResolveCheckpoint` / `ResolveCheckpointIn`, `ResolveSource`,
   `ResolveGitConfig`.
-- **Stream / read:** `NewNDJSONWriter` (`StreamEvent` envelope), `LoadActivityLog`
-  / `ParseActivityLine` / `ScanActivityLog` (`ActivityEntry`), `SetDiagnosticLogger`.
-- **Concurrency:** `NewRunManager` → `RunManager` / `ManagedRun` / `RunState`.
+- **Stream / read / export:** `NewNDJSONWriter` (`StreamEvent` envelope),
+  `LoadActivityLog` / `ParseActivityLine` / `ScanActivityLog` (`ActivityEntry`),
+  `SortActivityByTime`, `ExportBundle`, `SetDiagnosticLogger`.
+- **Pause / answer:** `Answer`, `ValidateAnswer`, `ValidateAnswers`,
+  `CheckStillWaiting`, `WaitingRuns`, `PendingGates`, `AnswerInput`,
+  `PausedGateInfo`, `GateModePause` / `GateModeConsole`, and `Config.GateMode`
+  (plus `paused_gate` in the status enum — see §2).
+- **Concurrency:** `NewRunManager` → `RunManager` / `ManagedRun` / `RunState`
+  (`RunStarting` / `RunRunning` / `RunSucceeded` / `RunFailed` / `RunPaused` /
+  `RunCanceled`), `WithMaxConcurrent`, `WithWorkDirBase`.
 - **Workflows:** `Workflows`, `LookupWorkflow`, `OpenWorkflow`, `EmbeddedWorkflowFS`,
   `WorkflowInfo.Ref` / `SourceRef` (the anchor that tells `Run` / `Simulate` /
   `ValidateSource` / `DescribeInputs` / `EstimateRun` where a source's
@@ -32,15 +44,18 @@ are auto-wired from `Config`. Its stable entry points are:
   stable *signatures*; since dippin-lang v0.75.0 (#304) the former is a thin
   wrapper over `parser.ResolveFileDirectivesFS`, and tracker's contract tests
   (`pipeline/dippin_resolve_fs_test.go`) pin the behavior callers rely on.
+  `pipeline.ParseDOTSource` is the additive exported DOT parser (#450).
 
 Do **not** build on `pipeline.NewEngine` directly — hand-composing the engine is
 exactly how stale runners re-accrued missing budget/cost/gateway/backend wiring.
 
 **Selected sub-package types are part of the boundary too**, referenced from the
-root surface: the `handlers.Interviewer` family (human-gate transport seam),
-`pipeline` event/config types (`pipeline.PipelineEvent`, `pipeline.Config`,
-`pipeline.BudgetLimits`, `pipeline.UsageSummary`, …), and `llm` types
-(`llm.Client`, `llm.Usage`, `llm.TokenTracker`). These are pinned indirectly —
+root surface: the `handlers.Interviewer` family (human-gate transport seam,
+including `PausingInterviewer` and `GateInfoFrom`), `pipeline` event/config
+types (`pipeline.PipelineEvent`, `pipeline.GateDetail` with `Attachments`
+(#788), `pipeline.PausedGate`, `pipeline.Graph`, `pipeline.BudgetLimits`,
+`pipeline.UsageSummary`, `pipeline.ParseDOTSource`, …), and `llm` types
+(`llm.Client`, `llm.Usage`, `llm.TokenTracker`, `llm.IsPricedForProvider`). These are pinned indirectly —
 they appear in root signatures, and the golden-trace fixtures
 ([`embedding.md` §5](architecture/embedding.md)) pin the cost/usage shapes.
 Extending the surface snapshot ([§4](#4-the-mechanical-guard)) to enumerate these

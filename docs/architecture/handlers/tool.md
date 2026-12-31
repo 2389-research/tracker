@@ -21,6 +21,9 @@ Ground truth:
 | `working_dir` | string | `--workdir` | Prepends `cd "<dir>" && ` to the command. An absolute path is used as-is; a relative path resolves against the workflow's working directory. Rejected if it contains shell metacharacters or `..` path traversal. |
 | `timeout` | duration | 30s | Per-command wall-clock limit (e.g. `30s`, `5m`). Non-positive or unparseable values error at execution time. |
 | `output_limit` | bytes | 64KB | Per-stream (stdout or stderr) cap. Accepts raw bytes (`65536`), `KB`, or `MB` suffix. Capped at `max_output_limit` (default 10MB, configurable via `--max-output-limit`). |
+| `marker_grep` | string (regex) | — | Matched line-by-line against stdout; the last match populates `ctx.tool_marker` (capture group 1 when present). |
+| `route_required` | bool | false | When true, a command that emits no recognized `_TRACKER_ROUTE=` sentinel fails the node (`EventToolRouteMissing`). |
+| `outputs` | string (comma-separated) | — | Declared possible `ctx.tool_route` values, used by coverage analysis. |
 
 Typed accessor: [`Node.ToolConfig`](../../../pipeline/node_config.go).
 
@@ -92,12 +95,16 @@ workflow.
 **safe-key allowlist** for `ctx.*` references:
 
 - Allowed: `ctx.outcome`, `ctx.preferred_label`, `ctx.human_response`,
-  `ctx.interview_answers` — all structurally author-controlled via gate
-  edges or fixed handler outputs.
+  `ctx.interview_answers`, `ctx.branch_id` (#420 — engine-set to the parallel
+  branch's target node ID, never LLM output) — all structurally
+  author-controlled via gate edges or fixed handler outputs.
 - Always allowed: `graph.*` and `params.*` — both are declared in the
   `.dip` file, so they're author-controlled by definition.
 - Blocked: any other `ctx.*` key, including LLM-origin keys like
-  `ctx.last_response`, `ctx.tool_stdout`, `ctx.response.*`.
+  `ctx.last_response`, `ctx.tool_stdout`, `ctx.response.*`, and the whole
+  `inputs.*` namespace (#553; dippin lints it as DIP157).
+- On resume, checkpoint-restored safe keys are marked shell-untrusted (#714):
+  `${ctx.<safe-key>}` fails closed until a live node re-derives the value.
 
 The safe pattern for consuming LLM output in a tool command is to have a
 prior tool node write the LLM response to a file on disk, then read from
@@ -130,6 +137,10 @@ expansion, before working-dir prepend:
   least one allowlist pattern. The allowlist cannot override the denylist —
   a denylisted command is still blocked even if it matches an allowlist
   entry.
+- **Denylist additions** (optional, additive): `--tool-denylist-add` or the
+  `tool_denylist_add` graph attr add patterns to the built-in denylist; CLI
+  and graph lists are unioned and deduped, and `--bypass-denylist` disables
+  both the built-ins and the additions.
 
 The check runs on the expanded user command, not the final `cd <dir> && <cmd>`
 string, so allowlist patterns don't need to account for the injected `cd`
@@ -282,9 +293,13 @@ Routing sees both the exit-code outcome and any captured stdout markers:
 - If `marker_grep` is set, the regex scans captured stdout line by line; the
   last match populates `ctx.tool_marker`. When the regex has a capture group,
   group 1 is used; otherwise the full match — e.g. `^workspace-(ready|missing)$`
-  sets `ctx.tool_marker` to `ready` or `missing`, not `workspace-ready`.
+  sets `ctx.tool_marker` to `ready` or `missing`, not `workspace-ready`. No
+  match (or an invalid regex) fails the node (`OutcomeFail`) with
+  `EventToolMarkerMissing` and `ctx.tool_marker_error`.
 - `_TRACKER_ROUTE=<value>` sentinel lines are always scanned from captured
-  stdout, and the last match populates `ctx.tool_route`.
+  stdout, and the last match populates `ctx.tool_route`. With
+  `route_required: true`, no sentinel fails the node (`OutcomeFail`,
+  `EventToolRouteMissing`).
 
 When a tool exits non-zero, the engine dead-stops the node only when it has
 **no** conditional outgoing edge **and** no resolvable `fallback_target`. Any
@@ -297,9 +312,12 @@ edge guarded by `ctx.outcome = fail` or configure a `fallback_target`.
 
 ## Events emitted
 
-The tool handler emits no pipeline events directly. The engine emits
-`EventStageStarted` before `Execute` and `EventStageCompleted`/`Failed`
-based on the returned outcome — the same lifecycle as every other handler.
+The tool handler emits no pipeline events directly (the engine emits
+`EventStageStarted` before `Execute`, `EventStageCompleted`/`Failed` from the
+returned outcome, and the tool diagnostics `EventToolOutputTruncated`,
+`EventToolMarkerMissing`, `EventToolRouteMissing`, `EventToolTimeout` from the
+outcome's `Tool` detail — `EventToolTimeout` is constructed in the handler for
+the outcome and emitted by the engine).
 
 ## Edge cases and gotchas
 

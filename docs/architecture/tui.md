@@ -2,7 +2,7 @@
 
 The tracker TUI — internally the "Signal Cabin" dashboard — is a Bubbletea application that renders live pipeline execution as a grid of panels. It has three inputs (typed messages derived from engine / agent / LLM events, keystrokes, and window-resize events) and one output (a string frame written to the terminal every update cycle).
 
-Everything above the TUI boundary (the pipeline engine, agent sessions, LLM trace observers) communicates with it through the event adapter in [adapter.go](../../tui/adapter.go), which is the **only** file in the package that imports engine types. Every other file works in terms of typed `MsgXxx` messages from [messages.go](../../tui/messages.go), keeping the TUI testable without spinning up a real pipeline.
+Everything above the TUI boundary (the pipeline engine, agent sessions, LLM trace observers) communicates with it through the event adapter in [adapter.go](../../tui/adapter.go), which is the only file that imports the agent and llm event types. Engine-side types (`pipeline` event types, `SessionStats`, gate types) also appear in a few typed-message and view files (`state.go`, `messages.go`, `statusbar.go`, the interviewer modals); every other file works in terms of typed `MsgXxx` messages from [messages.go](../../tui/messages.go), keeping the TUI testable without spinning up a real pipeline.
 
 ## Purpose
 
@@ -49,7 +49,8 @@ The `AppModel` in [app.go](../../tui/app.go) is the root `tea.Model`. Its update
 
 Messages in [messages.go](../../tui/messages.go) are grouped as:
 
-- **Pipeline lifecycle** — `MsgNodeStarted`, `MsgNodeCompleted`, `MsgNodeFailed`, `MsgNodeRetrying`, `MsgPipelineCompleted`, `MsgPipelineFailed`.
+- **Pipeline lifecycle** — `MsgNodeStarted`, `MsgNodeCompleted`, `MsgNodeFailed`, `MsgNodeRetrying`, `MsgPipelineCompleted`, `MsgPipelineFailed`, `MsgPipelineTerminated`, `MsgValidationOverridden`.
+- **Warnings / info** — `MsgNodeWarning` (a loud, non-fatal line from `EventJailDegraded` or `EventWarning` — including run-level warnings with an empty `NodeID`, e.g. the #627 unpriced-model ceiling warning) and `MsgNodeInfo` (`EventBackendResolved`).
 - **Agent activity** — `MsgThinkingStarted`/`Stopped`, `MsgTextChunk`, `MsgReasoningChunk`, `MsgToolCallStart`/`End`, `MsgAgentError`, `MsgVerifyStatus`.
 - **LLM trace** — `MsgLLMRequestPreparing`/`Start`/`Finish`/`ProviderRaw`.
 - **Gate** — `MsgGateChoice`, `MsgGateFreeform`, `MsgGateInterview`, `MsgGateAutopilot`.
@@ -178,7 +179,7 @@ This is done **at start-up** so users see the full execution plan before any nod
 
 ## Keyboard shortcuts
 
-From CLAUDE.md §TUI keyboard shortcuts (v0.13.0+):
+The shipped shortcuts (also listed in the README's Keyboard table):
 
 | Key | Action |
 |-----|--------|
@@ -198,7 +199,7 @@ Special-key handling is in `AppModel.applyDashboardSpecialKey`; rune handling is
 
 ## Event adapter
 
-[adapter.go](../../tui/adapter.go) is the only file importing engine-layer packages. Three functions:
+[adapter.go](../../tui/adapter.go) is the only file importing the agent/LLM event packages. Three functions:
 
 - `AdaptPipelineEvent(pipeline.PipelineEvent)` → lifecycle `MsgNode*` and `MsgPipeline*`.
 - `AdaptAgentEvent(agent.Event, nodeID string)` → `MsgThinking*`, `MsgText/Tool/AgentError`, `MsgVerifyStatus`.

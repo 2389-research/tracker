@@ -177,7 +177,7 @@ autopilot interviewers, and `trackerbot.SlackInterviewer`.
 
 ## 3. Observe progress
 
-Two Config-wired streams (a transport merges them):
+Three Config-wired streams (a transport merges them):
 
 - **`pipeline.PipelineEventHandler`** — lifecycle: `pipeline_started` (carries a
   `RunSnapshot` — node inventory + resume state, so a mid-run subscriber can seed
@@ -198,8 +198,10 @@ Two Config-wired streams (a transport merges them):
   interviewer call, carrying a `GateDetail` on `PipelineEvent.Gate` with `NodeID`
   set to the gate node. `gate_opened` describes the question (`GateID`, `Mode`,
   `Label`, `Prompt`, `Choices`, and — #631 — `Default` plus structured
-  `Options`); `gate_resolved` repeats the same `GateID` and
-  adds `Response`, `Outcome`, `Actor`, `TimedOut`, `Error`. Exactly one
+  `Options`; #788 named documents in `Attachments`, with `gate_attachments` on
+  the activity log / NDJSON); `gate_resolved` repeats the same `GateID` and
+  adds `Response`, `Outcome`, `Actor`, `TimedOut`, `Error`, plus (#732)
+  `Resolution` (`"paused"` in pause mode) and `Fingerprint`. Exactly one
   resolution follows each open — on failure, timeout, and interviewer error too —
   so an event-sourced consumer can reconstruct which question got which answer
   without owning the gate lifecycle itself, and never sees a gate stuck open.
@@ -221,7 +223,9 @@ Two Config-wired streams (a transport merges them):
   engine routes on. `yes_no` gates carry the fixed `Yes` (default, approve) /
   `No` (reject) pair; interview gates carry `Question` instead and no options.
 - **`agent.EventHandler`** — per-tool-call activity: `session_*`, `tool_call_*`,
-  `text_delta`, usage, provider/model. `turn_metrics` carries per-turn
+  `text_delta`, usage, provider/model. `session_end` carries the native
+  session's stop-reason token (`Event.Disposition`) as `disposition` on the wire
+  (#754; claude-code and ACP derive none). `turn_metrics` carries per-turn
   `Provider`/`Model`/`Usage` attribution alongside its `Metrics` payload, the
   same shape as `llm_finish` (#508) — either event is a valid basis for per-turn
   cost rollups.
@@ -237,7 +241,9 @@ decision detail (`edge_from`, `edge_to`, `edge_priority`, `condition_match`,
 `marker_*`, `route_tail`, `auto_status_*`), the override detail (`override_*`),
 the full `GateDetail` (`gate_mode`, `gate_label`, `gate_prompt`, `gate_choices`,
 `gate_default`, `gate_options`, `gate_attachments`, `gate_questions`, `gate_response`,
-`gate_outcome`, `gate_actor`, `gate_timed_out`), per-turn agent usage (`token_input`, `token_output`,
+`gate_outcome`, `gate_actor`, `gate_timed_out`, `gate_resolution`,
+`gate_fingerprint`, and the `gate_paused` names `gate_node`, `gate_scope_path`,
+`gate_waiting`, `gate_answer_command`), per-turn agent usage (`token_input`, `token_output`,
 `cache_read_tokens`, `cache_write_tokens`, `estimated_cost`), and the
 `pipeline_started` node inventory (`snapshot_nodes`, `snapshot_start_node`,
 `snapshot_exit_node`, `snapshot_current_node`, `snapshot_completed_nodes`).
@@ -313,8 +319,10 @@ still wedges the flush at `Close`.
 
 ## 5. Deliver results & inspect state
 
-- `tracker.Result` — `RunID`, `Status`, `Context`, `Cost`, `ArtifactRunDir`,
-  `TokensByProvider`, `Trace`. `Engine.Run` returns the fail `Result` **alongside**
+- `tracker.Result` — `RunID`, `Status`, `PausedGate`, `Context`,
+  `ValidationOverrides`, `Cost`, `ArtifactRunDir`, `BundleIdentity`,
+  `BundlePath`, `TokensByProvider`, `ToolCallsByName`, `EngineResult`, `Trace`.
+  `Engine.Run` returns the fail `Result` **alongside**
   the error, so a failed run is still correlatable.
 - Read-only APIs any transport can serialize: `ListRuns`, `Audit`, `Diagnose`,
   `Simulate`, `ResolveRunDir`, `MostRecentRunID`, `LoadActivityLog`.

@@ -100,6 +100,27 @@ interleaved with harness internals.
 
 ### Changed
 
+- **Documentation audit against 0.83.0 / current `main`.** Corrected stale and
+  missing facts across `README.md`, `docs/api-stability.md`,
+  `docs/architecture/**`, and the handler deep-dives — pause mode and
+  `tracker answer` (`Config.GateMode`, `PausingInterviewer`, `gate.json`
+  mirror, run lock, `invocation.json`), the pause-aware status/event tables,
+  `deterministic_restart_limit` validation across every configured tier,
+  session `Disposition`, freeform `other`-edge routing and `conditional_fallthrough`
+  priority, gate attachments (`GateDetail.Attachments`, `gate_attachments`, the
+  8 MiB activity-line limit), the unpriced-model run-start warning
+  (`llm.IsPricedForProvider`), `EventWarning` in the TUI, the `writable_paths`
+  glob + bash refusal and `IsFileScopedGlob`, token double-count node-ID
+  composition (#717), inherited subgraph run ids (#718), `--profile`, the
+  `--gateway-url` / `--gateway-kind` Config fields (not env vars), the
+  adapter's typed IR fields (security, tool, branch, defaults), `fan_in_policy`
+  / `quorum`, billing-pause and turn-breach outcomes, `report_status`, and the
+  library seam (`Answer`, `ValidateAnswer`, `WaitingRuns`, `PendingGates`,
+  `GateMode` constants, `ResolveProviderBaseURL*`, `ErrGatewayRouteRefused`,
+  `pipeline.ParseDOTSource`). Also fixed one broken upgrade-guide anchor, two
+  stale README pipeline diagrams and several duplicated/misnamed symbols. Docs
+  only; no code changes.
+
 - **`writable_paths` glob + bash now refuses to start unless the glob ends in `/**` (#280).**
   Landlock bounds the Bash subprocess to the directory ancestor of a glob's
   static prefix, so the Bash tier is exact only when the glob's final segment

@@ -43,6 +43,8 @@ parallel handler suggests the join.
 | `branch_timeout` | duration | 0 (none) | Per-branch wall-clock timeout applied via `context.WithTimeout`. |
 | `branch.N.target` | string | — | Declares override group N applies to the given target node ID. |
 | `branch.N.<attr>` | string | — | Attrs to override on branch N's target node (e.g. `branch.0.llm_model=gpt-4o`, `branch.1.fidelity=full`). |
+| `fan_in_policy` | string | `any` | Aggregate policy: `any` (≥1 branch succeeds), `all` (every branch), or `quorum` (at least `quorum` successes). Evaluated by both the parallel and fan-in handlers (#313). |
+| `quorum` | int | — | Required success count when `fan_in_policy: quorum`; a quorum policy without a positive value is a config error. |
 
 Typed accessor: [`Node.ParallelConfig`](../../../pipeline/node_config.go).
 
@@ -51,6 +53,8 @@ Typed accessor: [`Node.ParallelConfig`](../../../pipeline/node_config.go).
 | Attribute | Type | Default | Behavior |
 |-----------|------|---------|----------|
 | `fan_in_sources` | string (comma-separated) | — | Upstream source node IDs — documented for dippin adapter; reads happen from the shared `parallel.results` key. |
+| `fan_in_policy` | string | `any` | Aggregate policy (`any` / `all` / `quorum`) re-evaluated at the join (#313). |
+| `quorum` | int | — | Required success count for `fan_in_policy: quorum`. |
 
 The fan-in handler reads `parallel.results` out of context directly; it
 doesn't inspect its own attrs at runtime.
@@ -217,15 +221,18 @@ Each branch's result combines:
 
 ## Aggregate outcome from parallel handler
 
-[`aggregateStatus`](../../../pipeline/handlers/parallel.go): `success` if at
-least one branch succeeded, else `fail`. This is deliberately permissive —
-fan-in reads the full results array and can route on richer criteria if
-needed.
+[`aggregateStatus`](../../../pipeline/handlers/parallel.go) evaluates the node's
+`fan_in_policy`: `any` (default) succeeds if at least one branch succeeded,
+`all` requires every branch, and `quorum` requires `quorum` successes; an
+unknown policy or a quorum without a positive value is a config error. A
+non-`any` policy also records `fan_in.policy_detail`.
 
-The outcome populates `suggested_next_nodes` with
-`parallel_join` so the engine's edge selector prefers the join node. Any
-outgoing edges from the parallel node that don't point to the join are
-ignored (they were used for branch dispatch, not for post-fan-out routing).
+The outcome sets `SuggestedNextNodes = [parallel_join]` (the typed field the
+engine mirrors into `suggested_next_nodes`) so the edge selector prefers the
+join node — except when a non-default `fan_in_policy` is unsatisfied, which
+suppresses the join hint so a policy failure is not masked. Any outgoing edges
+from the parallel node that don't point to the join are ignored (they were used
+for branch dispatch, not for post-fan-out routing).
 
 ## Fan-in merge
 
@@ -235,8 +242,9 @@ ignored (they were used for branch dispatch, not for post-fan-out routing).
 2. Iterates in order. For each **successful** branch, merges its
    `ContextUpdates` into an accumulator map — later successful branches
    overwrite earlier ones on key conflict.
-3. Returns `OutcomeSuccess` if any branch succeeded, `OutcomeFail`
-   otherwise.
+3. Evaluates the node's `fan_in_policy` (`any` default / `all` / `quorum`) and
+   returns `OutcomeSuccess` when satisfied, else `OutcomeFail`; a non-`any`
+   policy also writes `fan_in.policy_detail`.
 
 **Failed branches' context updates are discarded.** If you need data from a
 failed branch, have the branch itself write to a non-conflicting key
@@ -271,13 +279,24 @@ branches' attribution too (#711, `SessionStats.AttributeBranches`):
 `SessionCount` counts their sessions, `Provider` is set when every branch
 names the same provider, and `ProviderUsage` splits the usage when they
 differ, with a branch that failed over contributing its own split. The usage
-rollup then files each branch under its own provider.
+rollup then files each branch under its own provider. `Disposition` (#754) is
+kept only when every branch reports the same non-empty token; disagreement or
+a missing token leaves it empty. `Estimated` is OR-propagated (and
+`EstimateSource` carried from the first estimated branch), so one heuristic ACP
+branch taints the aggregated stats.
 
 ## Edge cases and gotchas
 
 - **Parallel targets do not share context during execution.** Two branches
   writing to `last_response` are independent — neither sees the other. The
   fan-in sees both via `parallel.results[].context_updates`.
+- **Pauses propagate out of branches.** A branch that hits a billing/quota
+  exhaustion returns a `PauseError` and pauses the parent at the parallel node
+  instead of flattening to a branch fail or a masked success under the `any`
+  policy. In pause mode every branch gate is recorded (lowest branch first) and
+  answered together (`AnswerInput.Gates`; a billing pause in any branch outranks
+  the gates). A gate inside a subgraph below a branch fails closed in pause
+  mode (#732).
 - **The adapter synthesizes implicit edges.** Dippin IR doesn't emit
   explicit edges for parallel target fan-out; the adapter generates them so
   the graph is structurally complete. See `CLAUDE.md` § Dippin-lang
