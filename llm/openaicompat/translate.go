@@ -17,17 +17,18 @@ const defaultMaxTokens = 16384
 
 // chatRequest is the wire format for POST /v1/chat/completions.
 type chatRequest struct {
-	Model          string              `json:"model"`
-	Messages       []chatMessage       `json:"messages"`
-	Tools          []chatTool          `json:"tools,omitempty"`
-	ToolChoice     any                 `json:"tool_choice,omitempty"`
-	MaxTokens      int                 `json:"max_tokens,omitempty"`
-	Temperature    *float64            `json:"temperature,omitempty"`
-	TopP           *float64            `json:"top_p,omitempty"`
-	Stop           []string            `json:"stop,omitempty"`
-	ResponseFormat *chatResponseFormat `json:"response_format,omitempty"`
-	Stream         bool                `json:"stream,omitempty"`
-	StreamOptions  *chatStreamOptions  `json:"stream_options,omitempty"`
+	Model            string              `json:"model"`
+	Messages         []chatMessage       `json:"messages"`
+	Tools            []chatTool          `json:"tools,omitempty"`
+	ToolChoice       any                 `json:"tool_choice,omitempty"`
+	SafetyIdentifier string              `json:"safety_identifier,omitempty"`
+	MaxTokens        int                 `json:"max_tokens,omitempty"`
+	Temperature      *float64            `json:"temperature,omitempty"`
+	TopP             *float64            `json:"top_p,omitempty"`
+	Stop             []string            `json:"stop,omitempty"`
+	ResponseFormat   *chatResponseFormat `json:"response_format,omitempty"`
+	Stream           bool                `json:"stream,omitempty"`
+	StreamOptions    *chatStreamOptions  `json:"stream_options,omitempty"`
 }
 
 // chatStreamOptions configures streaming behavior.
@@ -112,10 +113,11 @@ type chatComplTokDetails struct {
 // When stream is true, sets stream:true and requests usage in the final chunk.
 func translateRequest(req *llm.Request, stream bool) ([]byte, error) {
 	cr := chatRequest{
-		Model:       req.Model,
-		Temperature: req.Temperature,
-		TopP:        req.TopP,
-		Stop:        req.StopSequences,
+		Model:            req.Model,
+		Temperature:      req.Temperature,
+		TopP:             req.TopP,
+		Stop:             req.StopSequences,
+		SafetyIdentifier: req.SafetyIdentifier,
 	}
 
 	// max_tokens
@@ -137,8 +139,10 @@ func translateRequest(req *llm.Request, stream bool) ([]byte, error) {
 	// Tool definitions with function wrapping
 	cr.Tools = translateToolDefs(req.Tools)
 
-	// Tool choice
-	if req.ToolChoice != nil {
+	// Tool choice is only meaningful with a tool surface. With no tools, send
+	// neither tools nor tool_choice: Meta rejects tool_choice "none" (it only
+	// accepts "auto"), and the absent tool surface already prevents tool calls.
+	if len(cr.Tools) > 0 && req.ToolChoice != nil {
 		cr.ToolChoice = translateToolChoice(req.ToolChoice)
 	}
 

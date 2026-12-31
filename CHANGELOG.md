@@ -150,6 +150,21 @@ interleaved with harness internals.
 
 ### Fixed
 
+- **`openai-compat` adapter closes the Meta Muse wire gaps (#793).** Six
+  small fixes from the #782 spike: base URLs with a trailing slash (including
+  `.../v1/`) normalize to `<host>/v1/chat/completions` instead of a `//v1`
+  path; a tool-less request sends neither `tools` nor `tool_choice` (Meta
+  accepts only `"auto"`, so `tool_choice: "none"` under restricted tool
+  access was a 400); `llm.Request.SafetyIdentifier` is sent as
+  `safety_identifier` when set; HTTP 413 is classified by its message —
+  context-length wording stays `ContextLengthError`, otherwise a non-retryable
+  `InvalidRequestError` (Meta's 413 is `payload_too_large`); the adapter reads
+  the `x-ratelimit-*` headers into `RateLimitInfo` on Complete and Stream (no
+  reset header → `ResetAt` nil); and `ModelContextWindow` falls back to the
+  model-only pricing entry when the provider-scoped lookup is empty or has no
+  context window, so `ModelContextWindow("openai-compat", "muse-spark-1.3")`
+  returns 1048576.
+
 - **Model-pin detection now covers parallel branch overrides and
   `llm_fallbacks` (#785).** The collector behind the #627 run-start unpriced
   warning and the doctor deprecated/unpriced checks read only bare node
