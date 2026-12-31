@@ -111,9 +111,14 @@ flowchart TB
       <strong>The progress streams are complete.</strong> <span class="badge">v0.47.0</span> The documented NDJSON
       <code>StreamEvent</code> wire and the <code>ActivityEntry</code> reader are at full payload parity with
       <code>activity.jsonl</code> &mdash; cost rollups, edge decisions, gate lifecycle (<code>gate_opened</code> /
-      <code>gate_resolved</code>), and per-turn usage all reconstruct from the supported surface alone, without
-      re-parsing a private schema. A bounded/async handler seam keeps a slow subscriber from blocking the engine,
-      and a terminal-status event is never dropped.
+      <code>gate_resolved</code>, with the structured <code>gate_options</code>, <code>gate_default</code>,
+      <code>gate_attachments</code> (#788), <code>gate_questions</code> (each question carrying its
+      <code>context</code>), and the resolve-time <code>gate_response</code> / <code>gate_outcome</code> /
+      <code>gate_actor</code> / <code>gate_timed_out</code>; a paused gate adds <code>gate_resolution</code> and
+      <code>gate_fingerprint</code>), and per-turn usage all reconstruct from the supported surface alone, without
+      re-parsing a private schema. <code>session_end</code> also carries the native session's stop reason as
+      <code>disposition</code> (<span class="badge">v0.83.0</span>). A bounded/async handler seam keeps a slow
+      subscriber from blocking the engine, and a terminal-status event is never dropped.
     </p>
   </section>
 
@@ -145,7 +150,10 @@ flowchart TB
       waiting gate), and <code>GateAware</code> <span class="badge">v0.48.0</span> &mdash; <code>BeginGate(GateInfo)</code>
       hands the gate&rsquo;s <code>{RunID, NodeID, GateID, Mode, Label}</code> to the callback before any <code>Ask*</code>,
       sharing one <code>gate_id</code> with the <code>gate_opened</code> event so an out-of-process transport can
-      correlate the event stream with the callback it must answer. Reference implementations prove the seam is transport-neutral: <code>ConsoleInterviewer</code>,
+      correlate the event stream with the callback it must answer. For pause mode, <code>handlers.PausingInterviewer</code>
+      is the pause-mode implementation of the seam: every gate call records the gate (prompt, choices, default,
+      questions, a fingerprint and a nonce) and ends the run in <code>paused_gate</code> instead of blocking;
+      <code>tracker.Answer</code> resumes it with the answer held in memory. Reference implementations prove the seam is transport-neutral: <code>ConsoleInterviewer</code>,
       <code>BubbleteaInterviewer</code>, <code>WebhookInterviewer</code>, the autopilot interviewers, and
       <code>SlackInterviewer</code>.
     </p>
@@ -173,7 +181,7 @@ flowchart TB
       </div>
       <div class="glass glass-sm">
         <h4>Durable resume</h4>
-        <p>Checkpoints are written atomically (temp&nbsp;+&nbsp;rename) and keyed deterministically. A process crash &mdash; even one mid-write &mdash; resumes from the last completed node; a crash at a human gate resumes at the gate <em>without</em> re-running the completed upstream node.</p>
+        <p>Checkpoints are written atomically (temp&nbsp;+&nbsp;rename) and keyed deterministically. A process crash &mdash; even one mid-write &mdash; resumes from the last completed node; a crash at a human gate resumes at the gate <em>without</em> re-running the completed upstream node. Every resume of an existing checkpoint takes a per-run OS file lock in the secure state dir, so a second concurrent resume of the same run fails with <code>pipeline.ErrRunLocked</code>.</p>
       </div>
       <div class="glass glass-sm">
         <h4>Resumable billing pause <span class="badge">v0.47.0</span></h4>

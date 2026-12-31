@@ -37,6 +37,7 @@ jsonld:
     <a href="#backends">Agent backends</a>
     <a href="#agent-tools">Agent tools</a>
     <a href="#state">State &amp; resume</a>
+    <a href="#events">Events</a>
     <a href="#llm-client">LLM client</a>
     <a href="#tui">TUI</a>
     <a href="#library-api">Library API</a>
@@ -86,20 +87,24 @@ graph LR
     <h3>Edge selection priority</h3>
     <ol class="steps">
       <li>
-        <h4>Suggested next nodes</h4>
-        <p>If the handler set <code>suggested_next_nodes</code> (e.g., parallel pointing at a fan-in), take that edge.</p>
-      </li>
-      <li>
         <h4>Conditional match</h4>
-        <p>Evaluate conditions in declaration order; first match wins. Operators: <code>=</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code> (numeric), <code>contains</code>, <code>not contains</code>, <code>startswith</code>, <code>endswith</code>, <code>in</code>, <code>matches</code> (regex), plus logical <code>and</code>/<code>or</code>/<code>not</code> <span class="badge">v0.55.0</span>. A <code>.dip</code> condition is evaluated from dippin&rsquo;s parsed AST &mdash; the adapter serializes <code>Condition.Parsed</code> into the engine&rsquo;s flat <code>&amp;&amp;</code>/<code>||</code> dialect (nested groups distributed to bounded DNF, <code>not</code> pushed to the leaf operator), so runtime routing cannot drift from <code>dippin simulate</code> (#647).</p>
+        <p>Evaluate conditions in declaration order; first match wins (priority <code>condition</code>). Operators: <code>=</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code> (numeric), <code>contains</code>, <code>not contains</code>, <code>startswith</code>, <code>endswith</code>, <code>in</code>, <code>matches</code> (regex), plus logical <code>and</code>/<code>or</code>/<code>not</code> <span class="badge">v0.55.0</span>. A <code>.dip</code> condition is evaluated from dippin&rsquo;s parsed AST &mdash; the adapter serializes <code>Condition.Parsed</code> into the engine&rsquo;s flat <code>&amp;&amp;</code>/<code>||</code> dialect (nested groups distributed to bounded DNF, <code>not</code> pushed to the leaf operator), so runtime routing cannot drift from <code>dippin simulate</code> (#647).</p>
       </li>
       <li>
         <h4>Label match</h4>
-        <p>Match a human gate&rsquo;s <code>preferred_label</code> against edge labels.</p>
+        <p>Match a human gate&rsquo;s <code>preferred_label</code> against edge labels (priority <code>label</code>; an edge&rsquo;s <code>choice</code> routing key when it declares one). On a labeled freeform gate, a reply that matches no label takes an unconditional edge labeled <code>other</code> when one is declared (priority <code>other</code>); otherwise the gate fails with an error naming it, never routing by lexical target order (#721).</p>
       </li>
       <li>
-        <h4>Default edge</h4>
-        <p>First unconditional edge. Safety net &mdash; and the source of infinite loops if pointed at a loop target.</p>
+        <h4>Suggested next nodes</h4>
+        <p>If the handler set <code>suggested_next_nodes</code> (e.g., parallel pointing at a fan-in), take that edge (priority <code>suggested</code>).</p>
+      </li>
+      <li>
+        <h4>Section-level <code>else -&gt;</code></h4>
+        <p>A dippin <code>else -&gt; &lt;node&gt;</code> default routes when every guard missed and the node has no unconditional edge of its own (priority <code>else</code>). Success-side only &mdash; a <code>fail</code> outcome never routes through <code>else</code> (#649).</p>
+      </li>
+      <li>
+        <h4>Unconditional edge</h4>
+        <p>Pick the highest-weight unconditional edge, lexical tiebreak (priority <code>weight</code> / <code>lexical</code>). A failed node with only unconditional edges stops the pipeline instead (strict failure), unless a <code>fallback_target</code> / <code>defaults.on_failure</code> resolves through the failure cascade (priority <code>fallback</code>).</p>
       </li>
     </ol>
   </section>
@@ -119,7 +124,7 @@ graph LR
         <tbody>
           <tr><td><code>codergen</code></td><td><code>agent</code></td><td>Runs an LLM session via the selected backend. Emits an <code>agent.Event</code> stream.</td></tr>
           <tr><td><code>tool</code></td><td><code>tool</code></td><td>Shell command with timeout (a timeout is a routable <code>fail</code> outcome with <code>ctx.tool_stderr</code> = <code>command timed out after &hellip;</code>, not a crash), output cap, env scoping, denylist/allowlist, comment stripping for LLM-written lists.</td></tr>
-          <tr><td><code>wait.human</code></td><td><code>human</code></td><td>Choice / freeform / hybrid / yes-no / interview gates. Pluggable <code>Interviewer</code> for autopilot, auto-approve, webhook routing.</td></tr>
+          <tr><td><code>wait.human</code></td><td><code>human</code></td><td>Choice / freeform / hybrid / yes-no / interview gates. Pluggable <code>Interviewer</code> for autopilot, auto-approve, webhook, and pause (<code>PausingInterviewer</code>) routing. Named gate attachments (#788): the handler reads them from the <code>attachments_key</code> attr (default <code>gate_attachments</code>) &mdash; a JSON array of <code>{"name", "content"}</code> objects or a name&rarr;content object &mdash; bounds each attachment at 256&nbsp;KiB and the total at 1&nbsp;MiB (over-cap content is truncated with <code>truncated: true</code>, never dropped), renders them as <code>===== &lt;name&gt; =====</code> sections in the responder&rsquo;s prompt, and carries them on <code>gate_opened</code> as <code>GateDetail.Attachments</code> (<code>gate_attachments</code> in <code>activity.jsonl</code> / <code>--json</code>).</td></tr>
           <tr><td><code>parallel</code></td><td><code>parallel</code></td><td>Dispatches branches from <code>parallel_targets</code> as goroutines. Honors <code>max_concurrency</code> and <code>branch_timeout</code>.</td></tr>
           <tr><td><code>parallel.fan_in</code></td><td><code>fan_in</code></td><td>Joins parallel branches; aggregates branch <code>SessionStats</code> into its own trace entry.</td></tr>
           <tr><td><code>conditional</code></td><td><code>conditional</code></td><td>Pure routing &mdash; evaluates conditions without an LLM call.</td></tr>
@@ -187,7 +192,7 @@ graph TB
       </div>
       <div class="glass glass-sm">
         <h4>Claude Code</h4>
-        <p>Spawns <code>claude</code> as a subprocess; parses NDJSON. File editing, terminal, MCP servers come for free. Tracker's five provider keys and their base URLs are stripped so the CLI uses subscription auth (override with <code>TRACKER_PASS_API_KEYS=1</code>); other credentials pass through to <code>claude</code> and its children. A tool call Claude Code refuses (a settings <code>deny</code>/<code>ask</code> rule, <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1</code>) fails the node when the node is on the default <code>bypassPermissions</code> with no <code>tool_access</code> or <code>disallowed_tools</code>, since a headless run can&rsquo;t approve it; a node that set any of those asked for refusals and only gets a stderr warning. <code>TRACKER_CLAUDE_BIN</code> pins the binary (else the first <code>claude</code> on <code>PATH</code>); every run names the claude it ran (<code>claude &lt;version&gt; at &lt;path&gt;</code>) and fatal errors end with it.</p>
+        <p>Spawns <code>claude</code> as a subprocess; parses NDJSON. File editing, terminal, MCP servers come for free. Tracker's five provider keys and their base URLs are stripped so the CLI uses subscription auth (override with <code>TRACKER_PASS_API_KEYS=1</code>); other credentials pass through to <code>claude</code> and its children. A tool call Claude Code refuses (a settings <code>deny</code>/<code>ask</code> rule, <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1</code>) fails the node when the node is on the default <code>bypassPermissions</code> with no <code>tool_access</code> or <code>disallowed_tools</code>, since a headless run can&rsquo;t approve it; a node that set any of those asked for refusals and only gets a stderr warning. <code>on_permission_denial: warn</code> (#749, node attr; default <code>fail</code>) logs the refusal and lets the node finish on its own result instead, and the fail path records the refusal count and tool names in the <code>permission_denied</code> context key so an edge can route a refused-but-answered node. <code>TRACKER_CLAUDE_BIN</code> pins the binary (else the first <code>claude</code> on <code>PATH</code>); every run names the claude it ran (<code>claude &lt;version&gt; at &lt;path&gt;</code>) and fatal errors end with it.</p>
       </div>
       <div class="glass glass-sm">
         <h4>ACP</h4>
@@ -230,7 +235,7 @@ graph TB
     </div>
 
     <p style="margin-top: 1.25rem; font-size: 0.9rem; color: var(--text-secondary);">
-      <strong>Filesystem jail.</strong> A native-backend agent node can carry <code>writable_paths</code> to bound where it may write. On Linux this re-execs tracker under a Landlock ABI&nbsp;v3 sandbox before running; in-process tools (<code>Write</code>, <code>Edit</code>, <code>ApplyPatch</code>) additionally resolve every path via <code>openat2(RESOLVE_BENEATH&nbsp;|&nbsp;RESOLVE_NO_SYMLINKS&nbsp;|&nbsp;RESOLVE_NO_MAGICLINKS)</code> against a session-root fd. The gate <strong>refuses to start</strong> on a malformed glob, an <code>acp</code>/<code>claude-code</code> backend, or a kernel without Landlock v3 &mdash; it never silently runs unconfined. A node may opt into <code>writable_paths_mode: prefer</code> (<a href="https://github.com/2389-research/tracker/issues/648">#648</a>): the <em>host-capability</em> refusal alone (no Landlock) then degrades to an <strong>unjailed</strong> run recorded on every surface &mdash; a <code>jail_degraded</code> event, a TUI/CLI warning, a <code>tracker diagnose</code> suggestion, a <code>tracker doctor</code> warning, <code>jail_degraded_nodes</code> in <code>run.json</code> &mdash; while malformed globs and out-of-process backends still refuse in both modes and in-process <code>Write</code>/<code>Edit</code>/<code>ApplyPatch</code> keep the glob policy. A <code>prefer</code> node is best-effort, never sandboxed, on a host without Landlock. Residual escape classes (network egress, reads/exfil, anything inside an allowed path) are documented, not bounded &mdash; see the <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/linux-security-primitives.md">Linux security primitives</a> and <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/writable-paths-audit-checklist.md">writable-paths audit checklist</a> <span class="badge">v0.53.0</span>.
+      <strong>Filesystem jail.</strong> A native-backend agent node can carry <code>writable_paths</code> to bound where it may write. On Linux this re-execs tracker under a Landlock ABI&nbsp;v3 sandbox before running; in-process tools (<code>Write</code>, <code>Edit</code>, <code>ApplyPatch</code>) additionally resolve every path via <code>openat2(RESOLVE_BENEATH&nbsp;|&nbsp;RESOLVE_NO_SYMLINKS&nbsp;|&nbsp;RESOLVE_NO_MAGICLINKS)</code> against a session-root fd. The gate <strong>refuses to start</strong> on a malformed glob, an <code>acp</code>/<code>claude-code</code> backend, or a kernel without Landlock v3 &mdash; it never silently runs unconfined. A node may opt into <code>writable_paths_mode: prefer</code> (<a href="https://github.com/2389-research/tracker/issues/648">#648</a>): the <em>host-capability</em> refusal alone (no Landlock) then degrades to an <strong>unjailed</strong> run recorded on every surface &mdash; a <code>jail_degraded</code> event, a TUI/CLI warning, a <code>tracker diagnose</code> suggestion, a <code>tracker doctor</code> warning, <code>jail_degraded_nodes</code> in <code>run.json</code> &mdash; while malformed globs and out-of-process backends still refuse in both modes and in-process <code>Write</code>/<code>Edit</code>/<code>ApplyPatch</code> keep the glob policy. A <code>prefer</code> node is best-effort, never sandboxed, on a host without Landlock. Residual escape classes (network egress, reads/exfil, anything inside an allowed path) are documented, not bounded &mdash; see the <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/linux-security-primitives.md">Linux security primitives</a> and <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/writable-paths-audit-checklist.md">writable-paths audit checklist</a> <span class="badge">checklist v0.53.0</span> <span class="badge">prefer v0.74.0</span>.
     </p>
   </section>
 
@@ -268,7 +273,7 @@ graph TB
       </div>
       <div class="glass glass-sm">
         <h4>Budget guard</h4>
-        <p>Enforces <code>max_total_tokens</code> / <code>max_cost_cents</code> / <code>max_wall_time</code> between every pair of nodes. Breach halts the run with <code>OutcomeBudgetExceeded</code> and a full <code>CostSnapshot</code>. Subgraph and manager_loop children inherit the parent guard so ceilings bind through nested execution.</p>
+        <p>Enforces <code>max_total_tokens</code> / <code>max_cost_cents</code> / <code>max_wall_time</code> / <code>stall_timeout</code> between every pair of nodes, evaluated in that fixed order (tokens &rarr; cost &rarr; wall-time &rarr; stall), with inclusive thresholds. Breach halts the run with <code>OutcomeBudgetExceeded</code> and a full <code>CostSnapshot</code>. Subgraph and manager_loop children inherit the parent guard so ceilings bind through nested execution.</p>
       </div>
       <div class="glass glass-sm">
         <h4>Per-node ceilings</h4>
@@ -276,7 +281,7 @@ graph TB
       </div>
       <div class="glass glass-sm">
         <h4>Cost-accounting fidelity</h4>
-        <p>Per-call usage carries an <code>Estimated</code> flag that propagates through <code>SessionStats</code> &rarr; <code>ProviderUsage</code> &rarr; <code>CostSnapshot</code>. Estimated rollups render as <code>~$X.XXXX (estimated)</code>. <strong>Base model prices come from <code>dippin-lang/pricing</code></strong> &mdash; the single source of truth, so <code>dippin cost</code> estimates and tracker&rsquo;s actual-spend math use identical numbers with nothing to drift <span class="badge">v0.59.0</span>. tracker keeps only per-model <strong>cache</strong> multipliers as an overlay (no phantom cache-write premium on OpenAI/Gemini <span class="badge">v0.50.0</span>) until dippin carries cache rates, and <code>TokenTracker</code> prices per <code>(provider, model)</code> so a two-model run is order-independent <span class="badge">v0.51.0</span>. A model dippin doesn&rsquo;t price is no longer silently $0: <code>run.json</code> carries an <code>unpriced</code> signal and a <code>--max-cost</code>-can't-bound-this warning names the model &mdash; a signal, not a hard failure, so a genuinely-free local model still runs <span class="badge">v0.52.0</span>.</p>
+        <p>Per-call usage carries an <code>Estimated</code> flag that propagates through <code>SessionStats</code> &rarr; <code>ProviderUsage</code> &rarr; <code>CostSnapshot</code>. Estimated rollups render as <code>~$X.XXXX (estimated)</code>. <strong>Base model prices come from <code>dippin-lang/pricing</code></strong> &mdash; the single source of truth, so <code>dippin cost</code> estimates and tracker&rsquo;s actual-spend math use identical numbers with nothing to drift <span class="badge">v0.59.0</span>. tracker keeps per-model <strong>cache</strong> rates straight from dippin&rsquo;s <code>prices.json</code> where verified, and overlays a read multiplier (default 0.1&times; read, no phantom cache-write premium on OpenAI/Gemini <span class="badge">v0.50.0</span>) only for the models dippin does not price cache for, and <code>TokenTracker</code> prices per <code>(provider, model)</code> so a two-model run is order-independent <span class="badge">v0.51.0</span>. A model dippin doesn&rsquo;t price is no longer silently $0: <code>run.json</code> carries an <code>unpriced</code> signal and a <code>--max-cost</code>-can't-bound-this warning names the model &mdash; a signal, not a hard failure, so a genuinely-free local model still runs <span class="badge">v0.52.0</span>.</p>
       </div>
       <div class="glass glass-sm">
         <h4>Run capture <span class="badge">v0.50.0</span></h4>
@@ -284,11 +289,15 @@ graph TB
       </div>
       <div class="glass glass-sm">
         <h4>Git artifacts</h4>
-        <p>With <code>WithGitArtifacts(true)</code>, the run dir is a git repo. Every terminal node creates a commit (<code>node(&lt;id&gt;): &lt;handler&gt; outcome=&lt;status&gt;</code>) carrying duration, edge, token, and cost metadata. <code>git log</code> is a human-readable audit trail.</p>
+        <p>With <code>Config.GitArtifacts</code> (engine option <code>pipeline.WithGitArtifacts(true)</code>), the run dir is a git repo. Every terminal node creates a commit (<code>node(&lt;id&gt;): &lt;handler&gt; outcome=&lt;status&gt;</code>) carrying duration, edge, token, and cost metadata. <code>git log</code> is a human-readable audit trail.</p>
       </div>
       <div class="glass glass-sm">
         <h4>Resume &amp; bundle</h4>
-        <p><code>tracker.Config.ResumeRunID</code> resolves a run ID to its <code>checkpoint.json</code> path. <code>ExportBundle</code> wraps <code>git bundle create --all</code> into a single self-contained file you can <code>git clone</code> anywhere &mdash; no network needed.</p>
+        <p><code>Config.ResumeRunID</code> resolves a run in its artifact dir and reads the authoritative secure <code>checkpoint.json</code> first. Every resume of an existing checkpoint holds a per-run OS file lock in the secure state dir, so a second concurrent resume of the same run fails with <code>pipeline.ErrRunLocked</code>. <code>ExportBundle</code> wraps <code>git bundle create --all</code> into a single self-contained file you can <code>git clone</code> anywhere &mdash; no network needed.</p>
+      </div>
+      <div class="glass glass-sm">
+        <h4>Deterministic restart fail-fast <span class="badge">v0.83.0</span></h4>
+        <p>A loop that keeps failing with the same failure detail aborts instead of spending <code>max_restarts</code>: after 2 consecutive identical restarts (the failure detail is compared across nodes, #768) the engine ends the run <code>fail</code> with a <code>DeterministicRestartError</code> (<code>deterministic failure: &lt;signature&gt; repeated K times</code>), preserving WIP and recording <code>HaltedAt</code> at the failed node so <code>tracker -r</code> re-enters it (#753, #762). <code>deterministic_restart_limit: off|&lt;n&gt;</code> overrides K (#767) &mdash; resolved from the restart target node, then the routing node, then the graph attr, defaulting to 2; <code>off</code> disables the fail-fast, every configured value is validated fail-closed (#775), and an invalid value fails the run. <code>ClassifyFailure</code> reports kind <code>deterministic_restart</code> and <code>tracker diagnose</code> raises a <code>deterministic_restart</code> suggestion naming the repeated signature and the failing node (#769).</p>
       </div>
       <div class="glass glass-sm">
         <h4>.dipx bundle identity <span class="badge">v0.26.0</span></h4>
@@ -305,7 +314,7 @@ graph TB
 
     <h3 style="margin-top: 2rem;">Run terminal statuses</h3>
     <p style="color: var(--text-secondary);">
-      <code>EngineResult.Status</code> carries one of five values when a run ends. The enum is open &mdash;
+      <code>EngineResult.Status</code> carries one of six values when a run ends. The enum is open &mdash;
       future minor releases may add values, so consumers should classify via <code>TerminalStatus.IsSuccess()</code>
       (or the <code>status_class</code> JSON companion field) rather than switching on the raw string.
     </p>
@@ -318,7 +327,7 @@ graph TB
           <tr><td><code>success</code></td><td>Run reached the success exit; every validation along the way passed.</td><td>true</td></tr>
           <tr><td><code>validation_overridden</code> <span class="badge">v0.35.0</span></td><td>Run reached the success exit, but a human, autopilot, or webhook accepted a failed validation along the way via a <code>wait.human</code> edge marked <code>override: true</code>. Routing is unchanged from the success path &mdash; the marker is an audit signal recorded on <code>EngineResult.ValidationOverrides</code>.</td><td>true</td></tr>
           <tr><td><code>budget_exceeded</code></td><td>The <code>BudgetGuard</code> halted the run after a token, cost, or wall-time ceiling tripped. <code>CostSnapshot</code> on the result names the dimension.</td><td>false</td></tr>
-          <tr><td><code>paused_gate</code> <span class="badge">v0.82.0</span></td><td>The run is waiting at a human gate in pause mode (no terminal, <code>--json</code>, or <code>--gates pause</code>). The checkpoint records the gate (its question, options and a fingerprint), and <code>tracker answer</code> resumes the run with an answer, without compacting its context and with its budget continuing. Exit code 4. Classed <code>paused</code>, surfaced as <code>RunManager.RunPaused</code>.</td><td>false</td></tr>
+          <tr><td><code>paused_gate</code> <span class="badge">v0.82.0 &ndash; v0.83.0</span></td><td>The run is waiting at a human gate in pause mode (no terminal, <code>--json</code>, or <code>--gates pause</code>). The terminal status and <code>gate_paused</code> event landed in v0.82.0; the pause-mode interviewer, <code>--gates</code>, exit code 4 and <code>tracker answer</code> in v0.83.0 (#732). The checkpoint records the gate (its question, options and a fingerprint), and <code>tracker answer</code> resumes the run with an answer, without compacting its context and with its budget continuing. Classed <code>paused</code>, surfaced as <code>RunManager.RunPaused</code>.</td><td>false</td></tr>
           <tr><td><code>paused_billing</code> <span class="badge">v0.47.0</span></td><td>Billing/quota exhaustion halted the run in a recoverable, resumable terminal (checkpoint + preserved WIP + <code>tracker -r</code> resume) rather than a fatal abort. Surfaced to embedders as <code>RunManager.RunPaused</code>, and classed <code>paused</code> (not <code>failed</code>) by <code>tracker audit</code>.</td><td>false</td></tr>
           <tr><td><code>fail</code></td><td>Run halted via failure (strict failure edge, provider error, etc.).</td><td>false</td></tr>
         </tbody>
@@ -327,6 +336,34 @@ graph TB
     <p style="margin-top: 0.75rem; font-size: 0.9rem; color: var(--text-secondary);">
       The <code>tracker run</code> CLI maps <code>fail</code>/<code>budget_exceeded</code> to exit <code>1</code> and (with <code>--fail-on-override</code>) maps <code>validation_overridden</code> to exit <code>2</code>. Without the flag, override runs exit <code>0</code> &mdash; the default treats an operator-accepted override as audit-positive. See the <a href="/tracker/cli.html#exit-codes">CLI exit-codes table</a>.
     </p>
+  </section>
+
+  <!-- ═══ Emitted events ═══ -->
+  <section class="glass" id="events">
+    <h2>Emitted <span class="accent">events</span></h2>
+    <p class="lead">
+      The engine emits <code>pipeline.PipelineEvent</code> values to the configured handler &mdash; the TUI,
+      <code>activity.jsonl</code>, and <code>--json</code> all consume the same stream. The full list is
+      <code>pipeline/events.go</code>; the engine&rsquo;s own table is
+      <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/engine.md#emitted-events">engine.md &sect; Emitted events</a>.
+      The payload names below are the <code>activity.jsonl</code> / NDJSON spellings for the events in the table, including payloads added or widened since v0.82.0.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Event</th><th>When</th><th>Payload</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>gate_opened</code> / <code>gate_resolved</code></td><td>Around every human-gate interviewer call; a shared <code>gate_id</code> correlates the pair</td><td>Open: <code>gate_mode</code>, <code>gate_label</code>, <code>gate_prompt</code>, <code>gate_choices</code>, <code>gate_default</code>, <code>gate_options</code> (#631), <code>gate_attachments</code> (#788), <code>gate_questions</code> (each <code>GateQuestion</code> carries <code>context</code>). Resolve: <code>gate_response</code>, <code>gate_outcome</code>, <code>gate_actor</code>, <code>gate_timed_out</code>. A <code>gate_resolved</code> for, or the <code>gate_paused</code> of, a gate that paused carries <code>gate_resolution: "paused"</code> and <code>gate_fingerprint</code>.</td></tr>
+          <tr><td><code>gate_paused</code></td><td>Terminal event for a run that stopped at a human gate in pause mode (<code>TerminalStatus=paused_gate</code>)</td><td>Also <code>gate_node</code>, <code>gate_scope_path</code>, <code>gate_waiting</code>, <code>gate_answer_command</code>.</td></tr>
+          <tr><td><code>session_end</code> (agent event)</td><td>A native agent session ends</td><td><code>disposition</code> &mdash; <code>completed</code>, <code>error</code>, <code>empty_response</code>, <code>loop_detected</code>, <code>node_cost_exceeded</code>, <code>no_progress</code>, or <code>max_turns</code> (#754). Claude Code and ACP sessions leave it empty; a parallel node keeps it only when every branch reports the same non-empty token.</td></tr>
+          <tr><td><code>warning</code></td><td>A non-fatal run or node warning &mdash; for example the #627 run-start warning that a cost ceiling cannot bound a pinned unpriced model</td><td>Surfaced as a warning line in the TUI, in <code>activity.jsonl</code>, and on the <code>--json</code> stream.</td></tr>
+          <tr><td><code>cost_updated</code> / <code>budget_exceeded</code></td><td>After each node, and when the budget guard trips</td><td><code>total_cost_usd</code>, <code>provider_totals</code>, <code>wall_elapsed_ms</code>, <code>estimated</code>; the breach names its dimension (<code>tokens</code> / <code>cost</code> / <code>wall_time</code> / <code>stall</code>).</td></tr>
+          <tr><td><code>decision_edge</code> / <code>decision_restart</code> / <code>conditional_fallthrough</code></td><td>Edge selection and loop restarts</td><td><code>edge_from</code>, <code>edge_to</code>, <code>edge_priority</code> (<code>condition</code>, <code>label</code>, <code>suggested</code>, <code>else</code>, <code>weight</code>, <code>lexical</code>, <code>fallback</code>, <code>other</code>, <code>override</code>), <code>condition_match</code>, <code>context_snapshot</code>, <code>restart_count</code>.</td></tr>
+          <tr><td><code>tool_timeout</code>, <code>tool_output_truncated</code>, <code>jail_degraded</code>, <code>resume_rewound</code>, <code>fallback_latched</code></td><td>Tool routing and truncation, a <code>writable_paths_mode: prefer</code> node running unjailed, a resume that re-enters elsewhere, a second fallback after the one-shot latch</td><td>Recorded on every stream (activity log, TUI, <code>--json</code>); the detail structs are in <code>pipeline/events.go</code> and engine.md.</td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <!-- ═══ LLM client middleware ═══ -->
@@ -401,6 +438,14 @@ graph LR
       <div class="glass glass-sm">
         <h4>Typed <code>NodeConfig</code></h4>
         <p><code>*pipeline.Node</code> exposes <code>AgentConfig</code> / <code>ToolConfig</code> / <code>HumanConfig</code> / <code>ParallelConfig</code> / <code>RetryConfig</code>. Graph-default-then-node-override merge happens once inside the accessor; handlers consume typed structs, not raw <code>Node.Attrs</code> reads.</p>
+      </div>
+      <div class="glass glass-sm">
+        <h4>Sources, catalog &amp; inspection</h4>
+        <p><code>ResolveSource</code> (path &rarr; local <code>.dip</code> &rarr; built-in), the <code>Workflows</code> / <code>LookupWorkflow</code> / <code>OpenWorkflow</code> catalog, <code>ParseSource</code> / <code>ValidateSource</code> (anchor sidecars with <code>WithSource(SourceRef{...})</code> &mdash; an un-anchored source guesses, a <code>Config.Source</code> is the library form), <code>ListRuns</code>, <code>ExportBundle</code>, and the lossless <code>activity.jsonl</code> readers <code>ParseActivityLine</code> / <code>LoadActivityLog</code> / <code>ScanActivityLog</code>.</p>
+      </div>
+      <div class="glass glass-sm">
+        <h4>Pause, answer &amp; declared inputs <span class="badge">v0.83.0</span></h4>
+        <p><code>Config.GateMode: "pause"</code> stops a run at its first human gate in <code>paused_gate</code> instead of blocking; <code>Result.PausedGate</code> names the gate, and <code>tracker.Answer</code> resumes it with an answer validated against the checkpoint by <code>tracker.ValidateAnswer</code>. <code>tracker.WaitingRuns</code> lists waiting runs and <code>tracker.PendingGates</code> reads one; <code>pipeline.ErrRunLocked</code> means another resume holds the run lock. Declared inputs: <code>tracker.DescribeInputs</code> introspects the signature, <code>tracker.ValidateInputs</code> validates values, and <code>Config.Inputs</code> binds them at run start (missing-required fails closed).</p>
       </div>
     </div>
   </section>

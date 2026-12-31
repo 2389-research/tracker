@@ -57,12 +57,19 @@ jsonld:
       wall-time, then stall &mdash; and thresholds are inclusive: hitting the exact limit is not
       a breach.
       On breach the run emits <code>budget_exceeded</code> and stops with
-      <code>status=budget_exceeded</code> and a cost snapshot naming the dimension that tripped.
+      <code>status=budget_exceeded</code> and a report (<code>BudgetLimitsHit</code>) naming the dimension that tripped.
     </p>
     <p>
       Per-node guards are also available: <code>max_cost_usd</code> caps a single agent node's
       spend inside its session loop, and <code>no_progress_turns</code> halts an agent that keeps
       calling tools without advancing the workspace.
+    </p>
+    <p>
+      A dollar ceiling only binds usage the catalog can price. When a dollar ceiling is set
+      and a node pins an unpriced model, the run emits one <code>warning</code> per model
+      before any node runs (activity log, TUI, <code>--json</code>, console) and
+      <code>tracker doctor &lt;pipeline.dip&gt;</code> warns too; <code>--max-tokens</code>
+      still bounds the run.
     </p>
     <p style="margin-top: 1rem;">
       Flags and precedence: <a href="cli.html#flags">CLI reference &mdash; flags</a>.
