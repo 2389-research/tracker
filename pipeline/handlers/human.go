@@ -319,7 +319,7 @@ func (h *HumanHandler) resolveHumanPrompt(node *pipeline.Node, pctx *pipeline.Pi
 		prompt = prompt + "\n\n---\n" + lastResp
 	}
 
-	return prompt
+	return appendGateAttachmentsPrompt(node, pctx, prompt)
 }
 
 // executeFreeform handles freeform mode: captures open-ended text and optionally routes by label.

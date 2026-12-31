@@ -405,30 +405,30 @@ func (n *Node) ToolConfig() ToolNodeConfig {
 }
 
 // HumanNodeConfig is a typed view over a wait.human node's attributes.
-// DefaultChoice resolves "default_choice" with fallback to "default" so
-// callers don't have to check two keys.
+// DefaultChoice resolves "default_choice" with fallback to "default".
 type HumanNodeConfig struct {
-	Mode          string // "" or "choice" (default — presents outgoing edge labels), "yes_no", "interview", "freeform"
-	DefaultChoice string // "default_choice" attr, falling back to "default"
-	Prompt        string
-	QuestionsKey  string
-	AnswersKey    string
-	Timeout       time.Duration
-	TimeoutAction string // "fail", "default", or "" (unset — treated as "default")
-	// Writes carries the raw "writes:" attr; consumers that need the parsed
-	// key list should still call pipeline.ParseDeclaredKeys.
+	Mode           string // "" or "choice" (default — presents outgoing edge labels), "yes_no", "interview", "freeform"
+	DefaultChoice  string // "default_choice" attr, falling back to "default"
+	Prompt         string
+	QuestionsKey   string
+	AnswersKey     string
+	AttachmentsKey string // ctx key holding gate attachments JSON (#788)
+	Timeout        time.Duration
+	TimeoutAction  string // "fail", "default", or "" (unset — treated as "default")
+	// Writes carries the raw "writes:" attr; parse via pipeline.ParseDeclaredKeys.
 	Writes string
 }
 
 // HumanConfig returns the typed human-gate config for the node.
 func (n *Node) HumanConfig() HumanNodeConfig {
 	cfg := HumanNodeConfig{
-		Mode:          n.Attrs["mode"],
-		Prompt:        n.Attrs["prompt"],
-		QuestionsKey:  n.Attrs["questions_key"],
-		AnswersKey:    n.Attrs["answers_key"],
-		TimeoutAction: n.Attrs["timeout_action"],
-		Writes:        n.Attrs["writes"],
+		Mode:           n.Attrs["mode"],
+		Prompt:         n.Attrs["prompt"],
+		QuestionsKey:   n.Attrs["questions_key"],
+		AnswersKey:     n.Attrs["answers_key"],
+		AttachmentsKey: n.Attrs["attachments_key"],
+		TimeoutAction:  n.Attrs["timeout_action"],
+		Writes:         n.Attrs["writes"],
 	}
 	// default_choice takes precedence over default (matches pre-existing
 	// handler behavior — e.g. human.go:handleHumanTimeout).

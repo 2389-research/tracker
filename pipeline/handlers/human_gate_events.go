@@ -5,7 +5,6 @@ package handlers
 import (
 	"fmt"
 	"time"
-	"unicode/utf8"
 
 	"github.com/2389-research/tracker/pipeline"
 )
@@ -31,12 +30,13 @@ func (h *HumanHandler) emitGateOpened(node *pipeline.Node, pctx *pipeline.Pipeli
 		return nil
 	}
 	gate := &pipeline.GateDetail{
-		GateID:   gateID,
-		Mode:     mode,
-		Label:    node.Label,
-		Prompt:   truncateGatePrompt(prompt),
-		Choices:  h.gateChoices(node, mode),
-		Question: interviewGateQuestions(node, pctx, mode),
+		GateID:      gateID,
+		Mode:        mode,
+		Label:       node.Label,
+		Prompt:      truncateGatePrompt(prompt),
+		Choices:     h.gateChoices(node, mode),
+		Attachments: gateAttachments(node, pctx),
+		Question:    interviewGateQuestions(node, pctx, mode),
 	}
 	gate.Default, gate.Options = h.gateOptions(node, mode)
 	h.emit(node, pctx, pipeline.EventGateOpened, gate, nil)
@@ -180,14 +180,5 @@ func gateResponseOf(node *pipeline.Node, outcome pipeline.Outcome) string {
 // truncateGatePrompt caps the prompt carried on GateDetail at
 // pipeline.GateMaxPromptBytes. See GateMaxPromptBytes for why.
 func truncateGatePrompt(prompt string) string {
-	if len(prompt) <= pipeline.GateMaxPromptBytes {
-		return prompt
-	}
-	// Back off to a rune boundary so the payload stays valid UTF-8 (at most
-	// three iterations).
-	cut := prompt[:pipeline.GateMaxPromptBytes]
-	for len(cut) > 0 && !utf8.ValidString(cut) {
-		cut = cut[:len(cut)-1]
-	}
-	return cut
+	return truncateUTF8(prompt, pipeline.GateMaxPromptBytes)
 }

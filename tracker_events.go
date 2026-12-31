@@ -156,21 +156,23 @@ type StreamEvent struct {
 	// node on both.
 	GateID string `json:"gate_id,omitempty"`
 	// Gate payload fields, from pipeline.GateDetail. Open-time: GateMode,
-	// GateLabel, GatePrompt, GateChoices, GateDefault, GateOptions, GateQuestions. Resolve-time:
+	// GateLabel, GatePrompt, GateChoices, GateDefault, GateOptions,
+	// GateAttachments (#788), GateQuestions. Resolve-time:
 	// GateResponse, GateOutcome, GateActor, GateTimedOut (plus Error above when
 	// the gate failed to collect an answer). GateMode is repeated on the
 	// resolution so GateResponse can be interpreted without joining.
-	GateMode      string                  `json:"gate_mode,omitempty"`
-	GateLabel     string                  `json:"gate_label,omitempty"`
-	GatePrompt    string                  `json:"gate_prompt,omitempty"`
-	GateChoices   []string                `json:"gate_choices,omitempty"`
-	GateDefault   string                  `json:"gate_default,omitempty"`
-	GateOptions   []pipeline.GateOption   `json:"gate_options,omitempty"`
-	GateQuestions []pipeline.GateQuestion `json:"gate_questions,omitempty"`
-	GateResponse  string                  `json:"gate_response,omitempty"`
-	GateOutcome   string                  `json:"gate_outcome,omitempty"`
-	GateActor     pipeline.Actor          `json:"gate_actor,omitempty"`
-	GateTimedOut  bool                    `json:"gate_timed_out,omitempty"`
+	GateMode        string                    `json:"gate_mode,omitempty"`
+	GateLabel       string                    `json:"gate_label,omitempty"`
+	GatePrompt      string                    `json:"gate_prompt,omitempty"`
+	GateChoices     []string                  `json:"gate_choices,omitempty"`
+	GateDefault     string                    `json:"gate_default,omitempty"`
+	GateOptions     []pipeline.GateOption     `json:"gate_options,omitempty"`
+	GateAttachments []pipeline.GateAttachment `json:"gate_attachments,omitempty"`
+	GateQuestions   []pipeline.GateQuestion   `json:"gate_questions,omitempty"`
+	GateResponse    string                    `json:"gate_response,omitempty"`
+	GateOutcome     string                    `json:"gate_outcome,omitempty"`
+	GateActor       pipeline.Actor            `json:"gate_actor,omitempty"`
+	GateTimedOut    bool                      `json:"gate_timed_out,omitempty"`
 	// GateResolution is "paused" (with GateFingerprint) on gate_paused and on
 	// the gate_resolved of a gate that paused the run (pause mode).
 	GateResolution  string `json:"gate_resolution,omitempty"`

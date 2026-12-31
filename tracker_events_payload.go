@@ -137,6 +137,10 @@ func applyStreamGate(entry *StreamEvent, g *pipeline.GateDetail) {
 	if len(g.Options) > 0 {
 		entry.GateOptions = append([]pipeline.GateOption(nil), g.Options...)
 	}
+	if len(g.Attachments) > 0 {
+		// Copy to defend against later mutation of the source slice.
+		entry.GateAttachments = append([]pipeline.GateAttachment(nil), g.Attachments...)
+	}
 	if len(g.Question) > 0 {
 		entry.GateQuestions = append([]pipeline.GateQuestion(nil), g.Question...)
 	}

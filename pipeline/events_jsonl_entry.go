@@ -125,18 +125,19 @@ type jsonlLogEntry struct {
 	// (#509). GateID correlates the pair; node_id above identifies the gate
 	// node. A gate that failed to collect an answer carries the reason in
 	// the shared Error field.
-	GateID        string         `json:"gate_id,omitempty"`
-	GateMode      string         `json:"gate_mode,omitempty"`
-	GateLabel     string         `json:"gate_label,omitempty"`
-	GatePrompt    string         `json:"gate_prompt,omitempty"`
-	GateChoices   []string       `json:"gate_choices,omitempty"`
-	GateDefault   string         `json:"gate_default,omitempty"`
-	GateOptions   []GateOption   `json:"gate_options,omitempty"`
-	GateQuestions []GateQuestion `json:"gate_questions,omitempty"`
-	GateResponse  string         `json:"gate_response,omitempty"`
-	GateOutcome   string         `json:"gate_outcome,omitempty"`
-	GateActor     Actor          `json:"gate_actor,omitempty"`
-	GateTimedOut  bool           `json:"gate_timed_out,omitempty"`
+	GateID          string           `json:"gate_id,omitempty"`
+	GateMode        string           `json:"gate_mode,omitempty"`
+	GateLabel       string           `json:"gate_label,omitempty"`
+	GatePrompt      string           `json:"gate_prompt,omitempty"`
+	GateChoices     []string         `json:"gate_choices,omitempty"`
+	GateDefault     string           `json:"gate_default,omitempty"`
+	GateOptions     []GateOption     `json:"gate_options,omitempty"`
+	GateAttachments []GateAttachment `json:"gate_attachments,omitempty"`
+	GateQuestions   []GateQuestion   `json:"gate_questions,omitempty"`
+	GateResponse    string           `json:"gate_response,omitempty"`
+	GateOutcome     string           `json:"gate_outcome,omitempty"`
+	GateActor       Actor            `json:"gate_actor,omitempty"`
+	GateTimedOut    bool             `json:"gate_timed_out,omitempty"`
 	// GateResolution is "paused" when the gate paused the run (pause mode);
 	// GateFingerprint identifies the question it asked.
 	GateResolution  string `json:"gate_resolution,omitempty"`

@@ -401,3 +401,34 @@ func TestStreamEvent_PlainAgentEventHasNoNewKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestStreamEvent_GateOpenedCarriesAttachments pins that named gate
+// attachments (#788) reach the NDJSON wire as gate_attachments, copied off the
+// event payload rather than aliased.
+func TestStreamEvent_GateOpenedCarriesAttachments(t *testing.T) {
+	gate := &pipeline.GateDetail{
+		GateID: "gate-1",
+		Mode:   "freeform",
+		Attachments: []pipeline.GateAttachment{
+			{Name: "plan.md", Content: "step 1"},
+			{Name: "big.txt", Content: "cut", Truncated: true},
+		},
+	}
+	raw, got := writePipelineEvent(t, pipeline.PipelineEvent{
+		Type:      pipeline.EventGateOpened,
+		Timestamp: time.Now(),
+		RunID:     "run1",
+		NodeID:    "Review",
+		Gate:      gate,
+	})
+	if len(got.GateAttachments) != 2 || got.GateAttachments[0].Name != "plan.md" || !got.GateAttachments[1].Truncated {
+		t.Errorf("gate_attachments lost: %+v", got.GateAttachments)
+	}
+	gate.Attachments[0].Name = "mutated"
+	if got.GateAttachments[0].Name != "plan.md" {
+		t.Errorf("stream event aliased the source slice: %+v", got.GateAttachments)
+	}
+	if !strings.Contains(raw, `"gate_attachments":[{"name":"plan.md","content":"step 1"}`) {
+		t.Errorf("wire form missing gate_attachments: %s", raw)
+	}
+}

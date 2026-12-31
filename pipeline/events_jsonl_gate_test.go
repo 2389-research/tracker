@@ -175,3 +175,46 @@ func TestJSONL_NilGateLeavesFieldsEmpty(t *testing.T) {
 		t.Errorf("non-gate event serialized gate fields: %s", data)
 	}
 }
+
+// TestJSONL_GateOpenedCarriesAttachments pins that a gate's named attachments
+// land on the JSONL entry as gate_attachments (#788), copied so a later
+// mutation of the event payload cannot leak into the logged line.
+func TestJSONL_GateOpenedCarriesAttachments(t *testing.T) {
+	ev := PipelineEvent{
+		Type:      EventGateOpened,
+		Timestamp: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC),
+		NodeID:    "ApprovePlan",
+		Gate: &GateDetail{
+			GateID: "g1",
+			Mode:   "freeform",
+			Attachments: []GateAttachment{
+				{Name: "plan.md", Content: "step 1\nstep 2"},
+				{Name: "big.txt", Content: "cut", Truncated: true},
+			},
+		},
+	}
+	entry := buildLogEntry(ev)
+	if len(entry.GateAttachments) != 2 || entry.GateAttachments[0].Name != "plan.md" || !entry.GateAttachments[1].Truncated {
+		t.Fatalf("GateAttachments = %+v, want the two attachments", entry.GateAttachments)
+	}
+	ev.Gate.Attachments[0].Name = "mutated"
+	if entry.GateAttachments[0].Name != "plan.md" {
+		t.Errorf("GateAttachments aliased the source slice: %+v", entry.GateAttachments)
+	}
+
+	data, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	want := `"gate_attachments":[{"name":"plan.md","content":"step 1\nstep 2"},{"name":"big.txt","content":"cut","truncated":true}]`
+	if !strings.Contains(string(data), want) {
+		t.Errorf("serialized entry missing/incorrect gate_attachments: %s", data)
+	}
+	var decoded jsonlLogEntry
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(decoded.GateAttachments) != 2 || decoded.GateAttachments[1].Name != "big.txt" {
+		t.Errorf("round-trip GateAttachments = %+v", decoded.GateAttachments)
+	}
+}

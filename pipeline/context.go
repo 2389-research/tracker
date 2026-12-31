@@ -126,6 +126,11 @@ const (
 	ContextKeyInterviewQuestions = "interview_questions"
 	ContextKeyInterviewAnswers   = "interview_answers"
 
+	// ContextKeyGateAttachments is the default context key holding a human
+	// gate's named attachments JSON (#788). Overridable per node via the
+	// attachments_key attr.
+	ContextKeyGateAttachments = "gate_attachments"
+
 	// ContextKeyNodePrefix is the prefix for per-node scoped context keys.
 	// After each node completes, ScopeToNode copies dirty keys into this namespace
 	// so downstream nodes can read e.g. "node.MyAgent.last_response" without
