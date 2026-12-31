@@ -5,10 +5,8 @@ package tracker
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -259,19 +257,21 @@ func appendUnpricedModelWarnings(out *CheckResult, graph *pipeline.Graph) {
 	}
 }
 
-// graphModels returns the distinct llm_model values referenced by a graph — the
-// workflow-level default plus every node override — sorted for stable output.
+// graphModels returns the distinct model names referenced by a graph — the
+// workflow-level default plus every pin the collector finds (direct node
+// pins, parallel branch overrides and llm_fallbacks) — sorted for stable
+// output. The graph default is included even when nodes override it, matching
+// the deprecated-model check's existing conservative scope.
 func graphModels(graph *pipeline.Graph) []string {
-	seen := map[string]bool{}
-	if m := graph.Attrs["llm_model"]; m != "" {
-		seen[m] = true
+	if graph == nil {
+		return nil
 	}
-	for _, n := range graph.Nodes {
-		if m := n.Attrs["llm_model"]; m != "" {
-			seen[m] = true
-		}
+	var models []string
+	for _, pin := range graphModelPins(graph) {
+		models = append(models, pin.model)
 	}
-	return slices.Sorted(maps.Keys(seen))
+	models = append(models, graph.Attrs["llm_model"])
+	return sortedDistinct(models)
 }
 
 // pipelineValidationErrors renders the failed-validation result, listing every

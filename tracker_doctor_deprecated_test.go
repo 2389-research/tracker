@@ -58,6 +58,59 @@ func TestDoctor_SuppressesDeprecatedWarningUnderGateway(t *testing.T) {
 	}
 }
 
+// TestDoctor_DeprecatedModelViaParallelBranchOverride: a deprecated model
+// pinned by a parallel branch override (branch.<n>.llm_model) is reported.
+func TestDoctor_DeprecatedModelViaParallelBranchOverride(t *testing.T) {
+	t.Setenv("TRACKER_GATEWAY_URL", "")
+	t.Setenv("TRACKER_GATEWAY_KIND", "")
+	g := pipeline.NewGraph("dep-branch")
+	g.AddNode(&pipeline.Node{ID: "P", Handler: "parallel", Attrs: map[string]string{
+		"branch.0.target":    "A",
+		"branch.0.llm_model": "claude-opus-4-1",
+	}})
+	g.AddNode(&pipeline.Node{ID: "A", Handler: "codergen", Attrs: map[string]string{
+		"llm_model": "claude-sonnet-4-6",
+	}})
+	out := CheckResult{Name: "Pipeline File", Status: CheckStatusOK, Message: "x is valid"}
+	appendDeprecatedModelWarnings(&out, g)
+	if !hasDeprecatedWarning(out) {
+		t.Fatalf("expected a deprecated-model warning for the branch override, got %v", out.Details)
+	}
+	if !detailsContain(out, "claude-opus-4-1") {
+		t.Fatalf("warning should name claude-opus-4-1, got %v", out.Details)
+	}
+}
+
+// TestDoctor_DeprecatedModelViaLLMFallbacks: a deprecated model named in an
+// llm_fallbacks entry is reported.
+func TestDoctor_DeprecatedModelViaLLMFallbacks(t *testing.T) {
+	t.Setenv("TRACKER_GATEWAY_URL", "")
+	t.Setenv("TRACKER_GATEWAY_KIND", "")
+	g := pipeline.NewGraph("dep-fallback")
+	g.AddNode(&pipeline.Node{ID: "A", Handler: "codergen", Attrs: map[string]string{
+		"llm_model":     "claude-sonnet-4-6",
+		"llm_fallbacks": "anthropic/claude-opus-4-1",
+	}})
+	out := CheckResult{Name: "Pipeline File", Status: CheckStatusOK, Message: "x is valid"}
+	appendDeprecatedModelWarnings(&out, g)
+	if !hasDeprecatedWarning(out) {
+		t.Fatalf("expected a deprecated-model warning for the fallback, got %v", out.Details)
+	}
+	if !detailsContain(out, "claude-opus-4-1") {
+		t.Fatalf("warning should name claude-opus-4-1, got %v", out.Details)
+	}
+}
+
+// detailsContain reports whether any check detail message names sub.
+func detailsContain(out CheckResult, sub string) bool {
+	for _, d := range out.Details {
+		if contains(d.Message, sub) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestDoctor_CurrentModelNoWarning: a current (non-deprecated) model does not warn.
 func TestDoctor_CurrentModelNoWarning(t *testing.T) {
 	t.Setenv("TRACKER_GATEWAY_URL", "")

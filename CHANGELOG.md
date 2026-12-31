@@ -124,6 +124,15 @@ interleaved with harness internals.
 
 ### Fixed
 
+- **Model-pin detection now covers parallel branch overrides and
+  `llm_fallbacks` (#785).** The collector behind the #627 run-start unpriced
+  warning and the doctor deprecated/unpriced checks read only bare node
+  `llm_model` / `llm_provider` attrs, so a model pinned via a parallel
+  branch (`branch.<n>.llm_model` / `branch.<n>.llm_provider`) or named in
+  `llm_fallbacks` was missed. Both shapes now flow into the run-start warning
+  and the doctor checks, with the same provider resolution, dedupe, sorting
+  and custom-gateway/subscription exclusions.
+
 - **Every configured `deterministic_restart_limit` is validated, not only the
   one precedence selects (#775).** A valid higher-precedence value used to hide
   an unparseable lower-precedence one: a restart-target node with
