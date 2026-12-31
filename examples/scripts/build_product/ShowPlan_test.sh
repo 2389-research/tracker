@@ -54,6 +54,7 @@ check "quality content + advisory"  "yes" "$(contains "$(content_of spec-quality
 check "forge log content"           "yes" "$(contains "$(content_of spec-forge-log.md)" 'forge attempt 1: pinned timeout to 30s')"
 check "forge NOTE"                  "yes" "$(contains "$(content_of spec-forge-log.md)" 'SPEC.md was auto-edited by the spec-forge loop')"
 check "plan placeholder gone"       "no"  "$(contains "$(content_of milestones.md)" 'Decompose did not write a plan')"
+check "no-hardening note gone"      "no"  "$(contains "$(content_of spec-forge-log.md)" 'no auto-hardening')"
 check "no marker under budget"     "no"  "$(contains "$OUT" 'truncated: kept first')"
 
 # 3. Oversized plan: six ~400 KiB documents exceed the 1,800,000-byte guard
