@@ -15,6 +15,19 @@ interleaved with harness internals.
 
 ### Added
 
+- **Structured gate status block (#790).** A `wait.human` gate can carry an
+  ordered key/scalar status block — plan `milestones` / `coverage_gaps` /
+  `status`, or a review's `branches_passed` / `branches_total` — read from
+  context (`status_key` attr, default `gate_status`) as a JSON object. Key
+  order follows the JSON document; string, number and bool values are carried
+  (non-strings in their JSON spelling) and `null`/object/array values are
+  skipped. Keys and values are trimmed, control-stripped and bounded, at most
+  32 tokens. `gate_opened` carries the block as `GateDetail.Status`
+  (`status` on the event; `gate_status` on the activity.jsonl entry and the
+  `--json` NDJSON stream). When present the responder prompt leads with one
+  compact line (`milestones: 5 · coverage_gaps: 0 · status: ok`) above the
+  prompt body and attachment sections; when absent the prompt is
+  byte-identical to before.
 - **Gate attachments: named documents on a human gate (#788).** A `wait.human`
   gate can carry its artifacts as structured named documents instead of one
   concatenated `===== file =====` prose blob. The handler reads them from
@@ -138,6 +151,21 @@ interleaved with harness internals.
   agent tool calls and the token/elapsed meter, then the run summary.
 
 ### Fixed
+
+- **`openai-compat` adapter closes the Meta Muse wire gaps (#793).** Six
+  small fixes from the #782 spike: base URLs with a trailing slash (including
+  `.../v1/`) normalize to `<host>/v1/chat/completions` instead of a `//v1`
+  path; a tool-less request sends neither `tools` nor `tool_choice` (Meta
+  accepts only `"auto"`, so `tool_choice: "none"` under restricted tool
+  access was a 400); `llm.Request.SafetyIdentifier` is sent as
+  `safety_identifier` when set; HTTP 413 is classified by its message —
+  context-length wording stays `ContextLengthError`, otherwise a non-retryable
+  `InvalidRequestError` (Meta's 413 is `payload_too_large`); the adapter reads
+  the `x-ratelimit-*` headers into `RateLimitInfo` on Complete and Stream (no
+  reset header → `ResetAt` nil); and `ModelContextWindow` falls back to the
+  model-only pricing entry when the provider-scoped lookup is empty or has no
+  context window, so `ModelContextWindow("openai-compat", "muse-spark-1.3")`
+  returns 1048576.
 
 - **Model-pin detection now covers parallel branch overrides and
   `llm_fallbacks` (#785).** The collector behind the #627 run-start unpriced

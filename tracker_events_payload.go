@@ -129,21 +129,13 @@ func applyStreamGate(entry *StreamEvent, g *pipeline.GateDetail) {
 	entry.GateMode = g.Mode
 	entry.GateLabel = g.Label
 	entry.GatePrompt = g.Prompt
-	if len(g.Choices) > 0 {
-		// Copy to defend against later mutation of the source slice.
-		entry.GateChoices = append([]string(nil), g.Choices...)
-	}
+	// Copy slices to defend against later mutation of the source payload.
+	entry.GateChoices = cloneWireSlice(g.Choices)
 	entry.GateDefault = g.Default
-	if len(g.Options) > 0 {
-		entry.GateOptions = append([]pipeline.GateOption(nil), g.Options...)
-	}
-	if len(g.Attachments) > 0 {
-		// Copy to defend against later mutation of the source slice.
-		entry.GateAttachments = append([]pipeline.GateAttachment(nil), g.Attachments...)
-	}
-	if len(g.Question) > 0 {
-		entry.GateQuestions = append([]pipeline.GateQuestion(nil), g.Question...)
-	}
+	entry.GateOptions = cloneWireSlice(g.Options)
+	entry.GateAttachments = cloneWireSlice(g.Attachments)
+	entry.GateStatus = cloneWireSlice(g.Status)
+	entry.GateQuestions = cloneWireSlice(g.Question)
 	entry.GateResponse = g.Response
 	entry.GateOutcome = g.Outcome
 	entry.GateActor = g.Actor
@@ -151,14 +143,21 @@ func applyStreamGate(entry *StreamEvent, g *pipeline.GateDetail) {
 	entry.GateResolution = g.Resolution
 	entry.GateFingerprint = g.Fingerprint
 	entry.GateNode = g.Node
-	if len(g.ScopePath) > 0 {
-		entry.GateScopePath = append([]string(nil), g.ScopePath...)
-	}
+	entry.GateScopePath = cloneWireSlice(g.ScopePath)
 	entry.GateWaiting = g.Waiting
 	entry.GateAnswerCommand = g.AnswerCommand
 	if g.Error != "" && entry.Error == "" {
 		entry.Error = g.Error
 	}
+}
+
+// cloneWireSlice returns a defensive copy of src, nil when src is empty (keeps
+// the omitempty/nil behavior of the wire fields).
+func cloneWireSlice[T any](src []T) []T {
+	if len(src) == 0 {
+		return nil
+	}
+	return append([]T(nil), src...)
 }
 
 // applyStreamSnapshot copies the run snapshot carried on pipeline_started.

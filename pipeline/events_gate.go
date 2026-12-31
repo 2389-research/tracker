@@ -1,5 +1,5 @@
 // ABOUTME: Gate lifecycle payload types — GateDetail on gate_opened/gate_resolved (#509),
-// ABOUTME: plus the structured GateOption / GateAttachment / GateQuestion a front-end renders from.
+// ABOUTME: plus the structured GateOption / GateAttachment / GateStatus / GateQuestion a front-end renders from.
 package pipeline
 
 // GateMaxPromptBytes caps the resolved gate prompt carried on GateDetail.
@@ -18,6 +18,11 @@ const GateMaxAttachmentBytes = 256 * 1024
 // attachment on one gate (#788). Attachments past the remaining budget keep
 // their Name with an empty Content and Truncated true.
 const GateMaxAttachmentsTotalBytes = 1024 * 1024
+
+// GateMaxStatusTokens caps the number of GateStatusToken entries carried on a
+// gate (#790). The block is a compact summary, not a document: tokens past the
+// cap are dropped (the rest of the JSON document is still validated).
+const GateMaxStatusTokens = 32
 
 // GateDetail is the payload for EventGateOpened and EventGateResolved (#509).
 //
@@ -59,6 +64,14 @@ type GateDetail struct {
 	// input order. The responder's prompt renders them as ===== <name> =====
 	// sections after the authored prompt. Nil when the workflow attached none.
 	Attachments []GateAttachment `json:"attachments,omitempty"`
+	// Status is the gate's structured status block (#790): read by the human
+	// handler from the context key named by the node's status_key attr
+	// (default gate_status) as a JSON object of key -> scalar, bounded and in
+	// JSON document order (e.g. milestones/coverage_gaps/status for a plan
+	// gate, or branches_passed/branches_total for a review gate). The
+	// responder's prompt renders it as one compact line above the prompt body
+	// and attachment sections. Nil when the workflow set no status block.
+	Status []GateStatusToken `json:"status,omitempty"`
 	// Question is the parsed question set for an interview-mode gate — what the
 	// responder is actually shown, which in that mode is NOT Prompt (the
 	// interview handler passes parsed questions to AskInterview and never shows
@@ -145,6 +158,16 @@ type GateAttachment struct {
 	Name      string `json:"name"`
 	Content   string `json:"content,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
+}
+
+// GateStatusToken is one key/value pair of a gate's status block (#790). Key
+// is the trimmed, control-stripped, length-bounded label; Value is a bounded
+// scalar rendered compactly (numbers and bools in their JSON spelling). Both
+// are responder-visible text only — never interpolated into a shell command
+// and JSON-escaped on the wire.
+type GateStatusToken struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 // GateQuestion is one question of an interview-mode gate, as parsed from the

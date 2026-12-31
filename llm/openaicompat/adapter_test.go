@@ -748,9 +748,13 @@ func TestNew_BaseURLNormalization(t *testing.T) {
 		expected string
 	}{
 		{"http://localhost:1234/v1", "http://localhost:1234"},
+		{"http://localhost:1234/v1/", "http://localhost:1234"},
 		{"http://localhost:1234", "http://localhost:1234"},
 		{"https://openrouter.ai/api", "https://openrouter.ai/api"},
 		{"https://api.example.com/v1", "https://api.example.com"},
+		{"https://api.meta.ai/", "https://api.meta.ai"},
+		{"https://api.meta.ai/v1/", "https://api.meta.ai"},
+		{"https://api.meta.ai", "https://api.meta.ai"},
 	}
 
 	for _, tt := range tests {
@@ -758,6 +762,189 @@ func TestNew_BaseURLNormalization(t *testing.T) {
 		if adapter.baseURL != tt.expected {
 			t.Errorf("New(WithBaseURL(%q)).baseURL = %q, want %q", tt.input, adapter.baseURL, tt.expected)
 		}
+		if got := adapter.baseURL + chatCompletePath; got != tt.expected+"/v1/chat/completions" {
+			t.Errorf("New(WithBaseURL(%q)) endpoint = %q, want %q", tt.input, got, tt.expected+"/v1/chat/completions")
+		}
+	}
+}
+
+// TestComplete_TrailingSlashBaseURL: a base URL with a trailing slash (or
+// .../v1/) must still hit /v1/chat/completions, never //v1 or /v1/v1.
+func TestComplete_TrailingSlashBaseURL(t *testing.T) {
+	for _, suffix := range []string{"/", "/v1/", "//"} {
+		t.Run(suffix, func(t *testing.T) {
+			var gotPath string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"id":"x","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+			}))
+			defer srv.Close()
+
+			adapter := New("key", WithBaseURL(srv.URL+suffix), WithHTTPClient(srv.Client()))
+			if _, err := adapter.Complete(context.Background(), &llm.Request{
+				Model:    "m",
+				Messages: []llm.Message{llm.UserMessage("hi")},
+			}); err != nil {
+				t.Fatalf("Complete: %v", err)
+			}
+			if gotPath != "/v1/chat/completions" {
+				t.Errorf("path = %q, want /v1/chat/completions", gotPath)
+			}
+		})
+	}
+}
+
+// TestComplete_SafetyIdentifierAndOmittedToolChoice: safety_identifier is sent
+// when set, and a tool-less request with ToolChoice=none sends neither tools
+// nor tool_choice (Meta rejects tool_choice "none").
+func TestComplete_SafetyIdentifierAndOmittedToolChoice(t *testing.T) {
+	var captured map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &captured)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"x","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+
+	none := llm.ToolChoiceNone()
+	adapter := New("key", WithBaseURL(srv.URL), WithHTTPClient(srv.Client()))
+	if _, err := adapter.Complete(context.Background(), &llm.Request{
+		Model:            "m",
+		Messages:         []llm.Message{llm.UserMessage("hi")},
+		ToolChoice:       &none,
+		SafetyIdentifier: "user-123",
+	}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if captured["safety_identifier"] != "user-123" {
+		t.Errorf("safety_identifier = %v, want user-123", captured["safety_identifier"])
+	}
+	if _, ok := captured["tools"]; ok {
+		t.Error("tool-less request must not send 'tools'")
+	}
+	if _, ok := captured["tool_choice"]; ok {
+		t.Error("tool-less request must not send 'tool_choice'")
+	}
+}
+
+// TestComplete_RateLimitHeaders: x-ratelimit-* headers populate RateLimit on
+// Complete, and the stream path carries the same metadata; Meta sends no reset
+// header, so ResetAt stays nil.
+func TestComplete_RateLimitHeaders(t *testing.T) {
+	setHeaders := func(w http.ResponseWriter) {
+		w.Header().Set("x-ratelimit-limit-requests", "200")
+		w.Header().Set("x-ratelimit-remaining-requests", "199")
+		w.Header().Set("x-ratelimit-limit-tokens", "150000")
+		w.Header().Set("x-ratelimit-remaining-tokens", "149000")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setHeaders(w)
+		body, _ := io.ReadAll(r.Body)
+		var parsed map[string]any
+		_ = json.Unmarshal(body, &parsed)
+		if parsed["stream"] == true {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, strings.Join([]string{
+				`data: {"id":"x","model":"m","choices":[{"index":0,"delta":{"content":"ok"}}]}`,
+				"",
+				`data: {"id":"x","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+				"",
+				"data: [DONE]",
+				"",
+			}, "\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"x","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+
+	adapter := New("key", WithBaseURL(srv.URL), WithHTTPClient(srv.Client()))
+	resp, err := adapter.Complete(context.Background(), &llm.Request{
+		Model:    "m",
+		Messages: []llm.Message{llm.UserMessage("hi")},
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	assertMetaRateLimit(t, resp.RateLimit)
+
+	var streamRL *llm.RateLimitInfo
+	for evt := range adapter.Stream(context.Background(), &llm.Request{
+		Model:    "m",
+		Messages: []llm.Message{llm.UserMessage("hi")},
+	}) {
+		if evt.FullResponse != nil && evt.FullResponse.RateLimit != nil {
+			streamRL = evt.FullResponse.RateLimit
+		}
+		if evt.Type == llm.EventError {
+			t.Fatalf("stream error: %v", evt.Err)
+		}
+	}
+	assertMetaRateLimit(t, streamRL)
+}
+
+func assertMetaRateLimit(t *testing.T, rl *llm.RateLimitInfo) {
+	t.Helper()
+	if rl == nil {
+		t.Fatal("expected non-nil RateLimitInfo from x-ratelimit-* headers")
+	}
+	if rl.RequestsLimit == nil || *rl.RequestsLimit != 200 {
+		t.Errorf("RequestsLimit = %v, want 200", rl.RequestsLimit)
+	}
+	if rl.RequestsRemaining == nil || *rl.RequestsRemaining != 199 {
+		t.Errorf("RequestsRemaining = %v, want 199", rl.RequestsRemaining)
+	}
+	if rl.TokensLimit == nil || *rl.TokensLimit != 150000 {
+		t.Errorf("TokensLimit = %v, want 150000", rl.TokensLimit)
+	}
+	if rl.TokensRemaining == nil || *rl.TokensRemaining != 149000 {
+		t.Errorf("TokensRemaining = %v, want 149000", rl.TokensRemaining)
+	}
+	if rl.ResetAt != nil {
+		t.Errorf("ResetAt = %v, want nil (no reset header)", rl.ResetAt)
+	}
+}
+
+func TestCompatRateLimit_AbsentReturnsNil(t *testing.T) {
+	if compatRateLimit(http.Header{}) != nil {
+		t.Error("expected nil when no rate-limit headers present")
+	}
+}
+
+// TestComplete_413Classification: a payload_too_large 413 is a non-context
+// InvalidRequestError; a 413 with context-length wording stays ContextLengthError.
+func TestComplete_413Classification(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     string
+		wantType string
+	}{
+		{"meta payload_too_large", `{"error":{"message":"payload_too_large: request body too large","type":"invalid_request_error","code":"payload_too_large"}}`, "*llm.InvalidRequestError"},
+		{"context length wording", `{"error":{"message":"This model's maximum context length is 8192 tokens","type":"invalid_request_error"}}`, "*llm.ContextLengthError"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				fmt.Fprint(w, tt.body)
+			}))
+			defer srv.Close()
+
+			adapter := New("key", WithBaseURL(srv.URL), WithHTTPClient(srv.Client()))
+			_, err := adapter.Complete(context.Background(), &llm.Request{
+				Model:    "m",
+				Messages: []llm.Message{llm.UserMessage("hi")},
+			})
+			if got := fmt.Sprintf("%T", err); got != tt.wantType {
+				t.Fatalf("error type = %s, want %s (%v)", got, tt.wantType, err)
+			}
+			if pe, ok := err.(llm.ProviderErrorInterface); !ok || pe.GetStatusCode() != 413 {
+				t.Errorf("expected status 413 provider error, got %v", err)
+			}
+		})
 	}
 }
 

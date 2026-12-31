@@ -22,6 +22,8 @@ func (h *HumanHandler) executeInterviewFallback(ctx context.Context, node *pipel
 	}
 	// A gate's named attachments (#788) are shown to the freeform fallback too.
 	prompt = appendGateAttachmentsPrompt(node, pctx, prompt)
+	// Its structured status block (#790) renders as the leading compact line.
+	prompt = withGateStatusPrompt(node, pctx, prompt)
 	outcome, err := h.executeFreeform(ctx, node, prompt)
 	if err != nil {
 		return outcome, err

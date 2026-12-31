@@ -36,6 +36,7 @@ func (h *HumanHandler) emitGateOpened(node *pipeline.Node, pctx *pipeline.Pipeli
 		Prompt:      truncateGatePrompt(prompt),
 		Choices:     h.gateChoices(node, mode),
 		Attachments: gateAttachments(node, pctx),
+		Status:      gateStatus(node, pctx),
 		Question:    interviewGateQuestions(node, pctx, mode),
 	}
 	gate.Default, gate.Options = h.gateOptions(node, mode)
