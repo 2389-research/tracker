@@ -182,16 +182,43 @@ box_content="$(content_of milestones.md)"
 out_bytes="$(bytes_of)"
 REPLACEMENT="$(printf '\357\277\275')"
 printf '%s' "$box_content" > "$STATE/box-content.txt"
-iconv -f UTF-8 -t UTF-8 < "$STATE/box-content.txt" > "$STATE/box-valid.txt" 2>/dev/null
-box_rc=$?
 check "utf8: exit 0"                 "0" "$RC"
 check "utf8: under budget"           "yes" "$([ "$out_bytes" -le "$BUDGET" ] && echo yes || echo no)"
 check "utf8: marker reports backed-off kept count" "yes" \
   "$(contains "$box_content" 'kept first 169998 of 300000 bytes')"
 check "utf8: box rune retained"      "yes" "$(contains "$box_content" '─')"
 check "utf8: no U+FFFD"              "no" "$(contains "$box_content" "$REPLACEMENT")"
-check "utf8: content is valid UTF-8" "0" "$box_rc"
-check "utf8: valid iconv produced bytes" "yes" \
-  "$([ "$(wc -c < "$STATE/box-valid.txt" | tr -d '[:space:]')" -gt 0 ] && echo yes || echo no)"
+if command -v iconv >/dev/null 2>&1; then
+  iconv -f UTF-8 -t UTF-8 < "$STATE/box-content.txt" > "$STATE/box-valid.txt" 2>/dev/null
+  box_rc=$?
+  check "utf8: content is valid UTF-8" "0" "$box_rc"
+  check "utf8: valid iconv produced bytes" "yes" \
+    "$([ "$(wc -c < "$STATE/box-valid.txt" | tr -d '[:space:]')" -gt 0 ] && echo yes || echo no)"
+else
+  echo "ok: skipped (no iconv): utf8: content is valid UTF-8"
+  echo "ok: skipped (no iconv): utf8: valid iconv produced bytes"
+fi
+
+# 8. Invalid UTF-8: 100,000 bytes of 0xFF. jq --rawfile rewrites each invalid
+# byte to U+FFFD (3 bytes), so the emitted content is 300,000 decoded bytes —
+# over the gate's 256 KiB per-attachment cap even though the raw file
+# (100,000) is under it. The guard must measure DECODED sizes, truncate to a
+# cap that decodes inside the gate cap, and emit the marker (#802).
+for doc in $DOCS; do printf 'small %s\n' "$doc" > "$WORK/.ai/decisions/$doc"; done
+bad_doc() { awk -v n="$2" 'BEGIN{ for (i = 0; i < n; i++) printf "\377" }' > "$1"; }
+bad_doc "$WORK/.ai/decisions/milestones.md" 100000
+run
+out_bytes="$(bytes_of)"
+check "invalid-utf8: exit 0"         "0" "$RC"
+check "invalid-utf8: valid JSON"     "array" "$(jq -r '.gate_attachments | type' <<<"$OUT" 2>/dev/null || echo invalid)"
+check "invalid-utf8: six attachments" "6" "$(jq -r '.gate_attachments | length' <<<"$OUT")"
+check "invalid-utf8: names in order" "$WANT_NAMES" "$(names)"
+check "invalid-utf8: under budget"   "yes" "$([ "$out_bytes" -le "$BUDGET" ] && echo yes || echo no)"
+check "invalid-utf8: gate per-doc cap" "yes" "$([ "$(gate_max_bytes)" -le 262144 ] && echo yes || echo no)"
+check "invalid-utf8: gate total cap" "yes" "$([ "$(gate_total_bytes)" -le 1048576 ] && echo yes || echo no)"
+check "invalid-utf8: marker present" "yes" \
+  "$(contains "$(content_of milestones.md)" '_… truncated: kept first ')"
+check "invalid-utf8: other docs intact" "yes" \
+  "$(contains "$(content_of requirement-coverage.md)" 'small requirement-coverage.md')"
 
 if [ "$fail" = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

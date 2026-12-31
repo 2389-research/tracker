@@ -106,7 +106,7 @@ emit_json() {
     ]}' > "$2"
 }
 
-# partial_utf8_bytes PATH — how many trailing bytes (0-3) of PATH form an
+# partial_utf8_bytes PATH — how many trailing bytes (0-4) of PATH form an
 # incomplete UTF-8 sequence. A byte-offset cut can land mid-rune; dropping
 # those bytes keeps the kept text valid UTF-8 (the Go side's truncateUTF8
 # backs off the same way), so the marker never follows a split rune.
@@ -173,14 +173,21 @@ truncate_docs() {
   done
 }
 
-# over_gate_caps — true when $TMP/plan.json exceeds BUDGET or any source
-# document exceeds the gate's per-attachment cap, so the payload must be
-# truncated before it reaches ApprovePlan.
+# attachment_over_cap FILE — true when any attachment's DECODED content in
+# the rendered JSON FILE exceeds MAX_ATTACHMENT_BYTES. jq --rawfile rewrites
+# each invalid UTF-8 byte to U+FFFD (3 bytes), so the raw staged file size
+# understates what the gate receives.
+attachment_over_cap() {
+  jq -e --argjson cap "$MAX_ATTACHMENT_BYTES" \
+    '[.gate_attachments[].content | utf8bytelength] | max > $cap' "$1" >/dev/null
+}
+
+# over_gate_caps — true when $TMP/plan.json exceeds BUDGET or any rendered
+# attachment's decoded content exceeds the gate's per-attachment cap, so the
+# payload must be truncated before it reaches ApprovePlan.
 over_gate_caps() {
   [ "$(byte_size "$TMP/plan.json")" -gt "$BUDGET" ] && return 0
-  for doc in $DOCS; do
-    [ "$(byte_size "$TMP/$doc")" -gt "$MAX_ATTACHMENT_BYTES" ] && return 0
-  done
+  attachment_over_cap "$TMP/plan.json" && return 0
   return 1
 }
 
@@ -198,7 +205,8 @@ tries=0
 while [ "$tries" -lt 4 ]; do
   truncate_docs "$cap"
   if emit_json "$TMP/trunc" "$TMP/plan.json"; then
-    if [ "$(byte_size "$TMP/plan.json")" -le "$BUDGET" ]; then
+    if [ "$(byte_size "$TMP/plan.json")" -le "$BUDGET" ] && \
+       ! attachment_over_cap "$TMP/plan.json"; then
       cat "$TMP/plan.json"
       exit 0
     fi
