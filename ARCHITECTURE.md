@@ -202,10 +202,13 @@ merged (and marked dirty so they enter the node-scoped namespace).
 `PreferredLabel` and `SuggestedNextNodes` are the two ways a handler can
 influence edge selection without using `when` conditions. The edge selector's
 priority order is condition > label > suggested IDs > `else` > weight >
-lexical, plus the failure cascade (`fail` edge → bounded retry →
-`fallback_target` → `defaults.on_failure` → halt) and the freeform `other`
-route ([`pipeline/engine_edges.go`](pipeline/engine_edges.go),
-[`docs/architecture/engine.md`](docs/architecture/engine.md)).
+lexical. A `fail` outcome with conditional edges goes to the matching fail
+edge; with none it takes the failure cascade (`fallback_target` →
+`defaults.on_failure` → halt). Bounded retry is the separate `retry` path,
+and retry exhaustion uses `fallback_retry_target` (or halts). An unmatched
+freeform reply routes only to an `other`-labeled edge (#721). See
+[`pipeline/engine_edges.go`](pipeline/engine_edges.go) and
+[`docs/architecture/engine.md`](docs/architecture/engine.md).
 
 ### PipelineContext
 
@@ -249,6 +252,7 @@ NDJSON observers:
   `checkpoint_saved`, `checkpoint_failed`, `parallel_started`,
   `parallel_completed`, `manager_cycle_tick`, `loop_restart`,
   `restart_budget_reset`, `fallback_latched`, `resume_rewound`,
+  `node_memo_replayed`,
   `validation_overridden`, `bundle_mismatch_forced`, `work_preserve_failed`,
   `gate_opened`, `gate_resolved`, `gate_paused`, `jail_degraded`,
   `backend_resolved`, `auto_status_missing`, `tool_marker_missing`,
