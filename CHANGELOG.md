@@ -100,6 +100,8 @@ interleaved with harness internals.
 
 ### Changed
 
+- **`build_product` ApprovePlan gate carries its plan documents as named gate attachments (#789).** `ShowPlan` now emits the six `.ai/decisions/` documents (`milestones.md`, `requirement-coverage.md`, `spec-ambiguities.md`, `behavioral-contracts.md`, `spec-quality.md`, `spec-forge-log.md`) as a JSON array of `{"name", "content"}` objects and declares `writes: gate_attachments`. A missing file becomes a short "(not found)" content, so a missing artifact never fails the gate. `ApprovePlan` keeps its authored review prompt, declares `reads: gate_attachments`, and no longer interpolates `${ctx.tool_stdout}`, so the responder sees the `===== <name> =====` sections from the #788 handler with nothing duplicated. `ShowPlan`'s output cap rises to 2 MB for the JSON-escaped payload.
+
 - **`writable_paths` glob + bash now refuses to start unless the glob ends in `/**` (#280).**
   Landlock bounds the Bash subprocess to the directory ancestor of a glob's
   static prefix, so the Bash tier is exact only when the glob's final segment

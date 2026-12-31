@@ -201,29 +201,32 @@ workflow BuildProduct
     auto_status: true
     prompt_file: prompts/build_product/Decompose.md
 
-  # ShowPlan reads the plan artifacts Decompose just wrote into ctx.tool_stdout
-  # so the ApprovePlan gate can render them for review. Without this the operator
-  # saw only the bare label and could not actually review anything — they'd
-  # rubber-stamp `approve`. Safe pattern (CLAUDE.md): a tool node cats the files,
-  # the human prompt interpolates ${ctx.tool_stdout} (allowed in prompts). The
-  # files are guarded so a (shouldn't-happen) missing file can't strict-fail the
-  # gate out of the run.
+  # ShowPlan emits the plan/review documents Decompose, ReadSpec, SpecLint and
+  # the spec-forge loop wrote as named gate attachments (#788/#789). The
+  # script prints {"gate_attachments":[{name,content},...]} on stdout; `writes:`
+  # extracts the array into the context key the ApprovePlan gate reads by
+  # default. Files are guarded so a (shouldn't-happen) missing artifact becomes
+  # a short "(not found)" attachment content, never a strict-fail out of the
+  # run.
   tool ShowPlan
     label: "Show Plan for Review"
     timeout: 10s
-    # ctx.tool_stdout keeps only the tail up to this cap (default 64KB). Raise it
-    # to 1MB so a large plan + coverage table isn't clipped before the operator
-    # sees it at ApprovePlan (PR #414 review).
-    output_limit: 1048576
+    # The JSON payload (escaped content) is slightly larger than the raw plan +
+    # coverage table. Raise the cap to 2MB so a large plan isn't clipped before
+    # the operator sees it at ApprovePlan (PR #414 review).
+    output_limit: 2097152
+    writes: gate_attachments
     command_file: scripts/build_product/ShowPlan.sh
 
   human ApprovePlan
     label: "Review the milestone plan — approve, adjust, or reject"
     mode: freeform
     default: approve
-    # The plan + spec-coverage table is interpolated below via ${ctx.tool_stdout}
-    # (populated by the ShowPlan tool node) so this renders in the fullscreen
-    # review modal with the real plan, not a bare one-line label.
+    # The plan/review documents reach this gate as named attachments
+    # (ctx.gate_attachments, the default attachments_key) populated by ShowPlan,
+    # not via a prompt interpolation — the engine appends each as a
+    # `===== <name> =====` section below the authored prompt.
+    reads: gate_attachments
     prompt:
       Review the milestone plan the planner just produced, then choose:
 
@@ -251,16 +254,6 @@ workflow BuildProduct
       changed the source of truth. A ruling or elaboration you disagree with is
       a reason to **adjust**; this is your one checkpoint on the machine's
       interpretation before the build commits to it.
-
-      ---
-      ## Plan under review
-
-      The milestone plan and the spec requirement-coverage table the planner
-      wrote — each file's contents verbatim under a section heading that names
-      its source path. Delimited under its own heading — never interpolated
-      mid-sentence.
-
-      ${ctx.tool_stdout}
 
   # ─── Phase 2: Build Loop ───────────────────────────────────
   #
