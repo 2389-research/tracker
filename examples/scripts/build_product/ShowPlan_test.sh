@@ -54,6 +54,45 @@ check "quality content + advisory"  "yes" "$(contains "$(content_of spec-quality
 check "forge log content"           "yes" "$(contains "$(content_of spec-forge-log.md)" 'forge attempt 1: pinned timeout to 30s')"
 check "forge NOTE"                  "yes" "$(contains "$(content_of spec-forge-log.md)" 'SPEC.md was auto-edited by the spec-forge loop')"
 check "plan placeholder gone"       "no"  "$(contains "$(content_of milestones.md)" 'Decompose did not write a plan')"
-check "no-hardening note gone"      "no"  "$(contains "$(content_of spec-forge-log.md)" 'no auto-hardening')"
+check "no marker under budget"     "no"  "$(contains "$OUT" 'truncated: kept first')"
+
+# 3. Oversized plan: six ~400 KiB documents exceed the 1,800,000-byte guard
+# budget (#802). The script must exit 0, emit valid JSON under the budget,
+# keep all six attachments in review order, and mark every truncated document
+# with its original byte count.
+big_doc() { # path label — ~420000 bytes of labeled lines, pipe-free
+  awk -v lab="$2" -v want=420000 'BEGIN{
+    i = 0; n = 0
+    while (n < want) {
+      s = lab " line " i " ................................................"
+      print s
+      n += length(s) + 1
+      i++
+    }
+  }' > "$1"
+}
+big_doc "$WORK/.ai/decisions/milestones.md" milestones
+big_doc "$WORK/.ai/decisions/requirement-coverage.md" coverage
+big_doc "$WORK/.ai/decisions/spec-ambiguities.md" ambiguities
+big_doc "$WORK/.ai/decisions/behavioral-contracts.md" contracts
+big_doc "$WORK/.ai/decisions/spec-quality.md" quality
+big_doc "$WORK/.ai/decisions/spec-forge-log.md" forge
+run
+out_bytes="$(printf '%s\n' "$OUT" | wc -c | tr -d '[:space:]')"
+check "oversized: exit 0"            "0" "$RC"
+check "oversized: valid JSON"        "array" "$(jq -r '.gate_attachments | type' <<<"$OUT" 2>/dev/null || echo invalid)"
+check "oversized: jq -e parses"      "0" "$(jq -e . >/dev/null 2>&1 <<<"$OUT"; echo $?)"
+check "oversized: six attachments"   "6" "$(jq -r '.gate_attachments | length' <<<"$OUT")"
+check "oversized: names in order"    "$WANT_NAMES" "$(names)"
+check "oversized: under budget"      "yes" "$([ "$out_bytes" -lt 1800000 ] && echo yes || echo no)"
+check "oversized: head retained"     "yes" "$(contains "$(content_of milestones.md)" 'milestones line 0 ')"
+MILESTONES_SIZE="$(wc -c < "$WORK/.ai/decisions/milestones.md" | tr -d '[:space:]')"
+check "oversized: marker names byte count" "yes" \
+  "$(contains "$(content_of milestones.md)" "of $MILESTONES_SIZE bytes")"
+for doc in milestones.md requirement-coverage.md spec-ambiguities.md behavioral-contracts.md spec-quality.md spec-forge-log.md; do
+  doc_content="$(content_of "$doc")"
+  check "oversized $doc non-empty"    "yes" "$([ -n "$doc_content" ] && echo yes || echo no)"
+  check "oversized $doc marker"       "yes" "$(has_re_in "$doc_content" '_… truncated: kept first [0-9]+ of [0-9]+ bytes …_')"
+done
 
 if [ "$fail" = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi

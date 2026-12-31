@@ -13,6 +13,17 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`build_product` `ShowPlan` keeps an oversized plan under the 2 MB output
+  cap (#802).** When the rendered `gate_attachments` JSON exceeds 1,800,000
+  bytes, `ShowPlan` re-emits it with a per-document raw cap (keeping each
+  document's head and appending a `_… truncated: kept first N of M bytes …_`
+  marker), halving the cap for up to four tries and falling back to a single
+  summary attachment naming each file and its byte size. Under the budget the
+  output is byte-identical to before. An oversized plan can no longer reach
+  `ApprovePlan` as tail-truncated invalid JSON with zero attachments.
+
 ## [0.84.0] - 2026-12-31
 
 ### Added
