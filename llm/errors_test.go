@@ -453,7 +453,8 @@ func TestErrorFromOpenAIStreamError(t *testing.T) {
 		{"null code, rate_limit_error type", "", "rate_limit_error", "slow down", "*llm.RateLimitError", true, false, 0},
 		// Anthropic's 402 and 413 types classify as HTTP 402 and 413 do.
 		{"null code, billing_error type", "", "billing_error", "Your organization's payment method was declined", "*llm.QuotaExceededError", false, true, 0},
-		{"null code, request_too_large type", "", "request_too_large", "Request exceeds the maximum size", "*llm.ContextLengthError", false, false, 0},
+		{"null code, request_too_large type, payload wording", "", "request_too_large", "Request exceeds the maximum size", "*llm.InvalidRequestError", false, false, 0},
+		{"null code, request_too_large type, context wording", "", "request_too_large", "prompt is too long: 210000 tokens > 200000 maximum", "*llm.ContextLengthError", false, false, 0},
 		{"billing_hard_limit_reached code", "billing_hard_limit_reached", "", "Billing hard limit has been reached", "*llm.QuotaExceededError", false, true, 0},
 		{"unknown code, invalid_request_error type", "brand_new_code", "invalid_request_error", "bad", "*llm.InvalidRequestError", false, false, 0},
 		{"unknown code, unknown type", "brand_new_code", "gateway_error", "scheduler admission timeout", "*llm.ServerError", true, false, 0},

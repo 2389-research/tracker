@@ -134,7 +134,7 @@ func compatRateLimit(h http.Header) *llm.RateLimitInfo {
 	return llm.RateLimitFromHeaders(h,
 		"x-ratelimit-remaining-requests", "x-ratelimit-limit-requests",
 		"x-ratelimit-remaining-tokens", "x-ratelimit-limit-tokens",
-		"", llm.ResetDuration)
+		"x-ratelimit-reset-requests", llm.ResetDuration)
 }
 
 // Close releases resources held by the adapter.

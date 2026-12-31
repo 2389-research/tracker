@@ -127,9 +127,11 @@ func IsDeprecated(model string) bool {
 // ModelContextWindow returns dippin's per-model context window in tokens for the
 // given provider/model, or 0 when dippin doesn't know it (dippin never guesses a
 // window, so an absent value is genuinely unknown, not a real 0-token limit).
-// A provider-scoped lookup wins when provider is non-empty; otherwise a bare
-// model lookup is used. An un-pinned family@selector alias (e.g. "opus@latest")
-// is resolved to a concrete id first so the window comes from the real model.
+// A provider-scoped lookup wins when provider is non-empty and has a non-zero
+// window; when it is missing, empty (a custom-gateway provider such as
+// openai-compat returns an empty entry) or zero, a bare model lookup is used.
+// An un-pinned family@selector alias (e.g. "opus@latest") is resolved to a
+// concrete id first so the window comes from the real model.
 func ModelContextWindow(provider, model string) int {
 	if concrete, prov, resolved, isAlias := pricing.ResolveModelRef(provider, model); isAlias {
 		if !resolved {

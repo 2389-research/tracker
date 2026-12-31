@@ -291,6 +291,9 @@ var contextLengthPhrases = []string{
 	"prompt is too long",
 	"input is too long",
 	"reduce the length of the",
+	"context limit",
+	"token limit",
+	"exceeds the maximum number of tokens",
 }
 
 // isContextLengthText reports whether an error message uses context-window
