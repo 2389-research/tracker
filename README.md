@@ -214,7 +214,7 @@ Four namespaces for `${...}` syntax in prompts, conditions and commands:
 - `${ctx.outcome}` — runtime pipeline context (outcome, last_response, human_response, tool_stdout)
 - `${params.model}` — workflow-level `vars` (optionally overridden by `--param key=value` at run time, v0.19.0) and subgraph parameters passed from a parent pipeline
 - `${graph.goal}` — workflow-level attributes
-- `${inputs.name}` — a declared run input (dippin `inputs` block): text/number/bool/enum value, or the staged path for `file`/`secret`. Untrusted by construction and blocked from `tool_command` interpolation — see [Declared inputs](#architecture)
+- `${inputs.name}` — a declared run input (dippin `inputs` block): text/number/bool/enum value, or the staged path for `file`/`secret`. Untrusted by construction and blocked from `tool_command` interpolation — see [Declared inputs](docs/architecture/engine.md#declared-inputs-binding-553-555-556)
 
 Declare defaults in a top-level `vars` block and override them per-run:
 
