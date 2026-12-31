@@ -33,16 +33,15 @@ relay their human gates, without a TTY.
   authoring (`.dip` workflows to grade A).
 
 ### 1 · Trust & verification — *milestone*
-- **#655** — converge the built-in `build_product` with the tracker-runner
-  fork; the tracker side is done (v0.74.0–v0.75.0), the runner switch is
-  runner-side.
 - **#624 / #625** — adopt adversarial review (typed verdicts, deterministic
   false-positive gate) in `build_product`'s review loop.
 - **#490 / #353** — verification costs about as much as implementation;
   one reviewer burned 32% of a run. Dedup and cap the review fan-out.
+  (#807 — the `build_product` review fan-in 3-of-3 quorum question — is the
+  concrete follow-up.)
 - **#281** — `writable_paths` per-OS enforcement on macOS (Sandbox) /
   FreeBSD (Capsicum). (#280 — the file-scoped glob + bash refusal — shipped
-  on main since v0.83.0.)
+  in v0.84.0.)
 
 ### Parallel-first resilience — *milestone (promoted v0.74.0)*
 First-class parallel milestones, so branches retry and resume independently.
@@ -50,31 +49,21 @@ First-class parallel milestones, so branches retry and resume independently.
   (`ctx.branch_id` is the namespace a branch's tool node uses today).
   (#427, sub-node turn checkpointing, ✅ shipped.)
 
-### Transport boundary — *milestone*
-- **#634** — human-gate artifacts as named attachments, gate status tokens,
-  structured gate payloads. Structured gate options shipped in #631, named
-  attachments on main since v0.83.0 (#788) and the build_product wiring
-  (#789); the remaining child is #790 (structured gate status block).
-- **#801–#804** — follow-ups from the 2026-12-31 website/docs audit (built-in
-  gates' `other` edges after #721, ShowPlan over-cap guard, root-doc refresh,
-  capture param manifest).
-
 ### 2 · `.dip` language & engine expressiveness — *milestone*
 - **#641** — a workflow-level progress narrator.
 
 ### 3 · Library, CLI & refactor quality — *milestone*
 - **#395** — collapse near-identical duplication.
 - **#672** — port `agent/exec` and the handler backends to Windows.
-  (#463 run-flag presets and #450 root-package seams shipped on main since
-  v0.83.0.)
+  (#463 run-flag presets and #450 root-package seams shipped in v0.84.0.)
 
 ### 4 · Product & 1.0 readiness — *milestone*
 - **#465 / #589** — the first scored SWE-bench Verified run, published.
 - **#460 / #583 / #586** — naming and discoverability. (#585 candidate recon
-  shipped on main since v0.83.0.)
+  shipped in v0.84.0.)
 - **#459** — positioning: lead with the trust story (budget caps,
   tamper-evident audit log, `diagnose`, sandbox). (#458 TUI GIF and #581
-  /trust page shipped on main since v0.83.0.)
+  /trust page shipped in v0.84.0.)
 - **#461 / #464** — the Dippin adoption path; relocate or reframe the
   research tooling.
 - **#771** — release workflow: rotate `HOMEBREW_TAP_TOKEN` (v0.83.0 Homebrew
@@ -96,6 +85,14 @@ After the agent-driven work (Now), from the 2026-10 competitive analysis:
 - **Runtime `for_each` fan-out**: fan a node out over a list produced at run
   time.
 
+### Backlog follow-ups from the 2026-12-31 audits
+- **#801** — the built-in freeform labeled gates (`quickfix`, `explain`) have
+  no `other` edge after #721.
+- **#802** — `build_product` `ShowPlan` over the 2 MB cap silently yields zero
+  gate attachments (tail truncation → invalid JSON).
+- **#804** — the library `Config.Capture` param manifest is never written to
+  `run.json`.
+
 
 
 ---
@@ -104,18 +101,22 @@ After the agent-driven work (Now), from the 2026-10 competitive analysis:
 
 Workstreams that were in the Now tier until their milestones closed.
 
-### On main since v0.83.0 (unreleased)
-Merged after the v0.83.0 tag, waiting for the next release: gate attachments
-(`GateDetail.Attachments`, `attachments_key` / `gate_attachments`, #788) and
-the `build_product` ApprovePlan wiring (#789); gate status blocks (#790);
-`--profile interactive|overnight|ci` presets (#463); the `writable_paths`
-glob + bash refusal unless the glob ends in `**` (#280); a run-start + doctor
-warning when a dollar ceiling meets an unpriced model (#627) and the
-pin-collector coverage for branch overrides + `llm_fallbacks` (#785); the
-`openai-compat` Meta Muse gaps (#793); the root-package helper refactor
-(#450); the `/trust` page (#581), the README/hero TUI GIF (#458), the naming
-recon memo (#585) and the v0.83.0 website + architecture docs audit (#799,
-#800); every configured `deterministic_restart_limit` validated (#775).
+### Structured human gates, run profiles & verification hardening — ✅ shipped (v0.84.0; #788, #789, #790, #463, #280, #627, #785, #793, #450, #458, #581, #585, #775, #767, #768, #769)
+A `wait.human` gate can carry its artifacts as named documents
+(`GateDetail.Attachments`, `attachments_key` / `gate_attachments`, #788) with
+the `build_product` ApprovePlan wiring (#789) and an ordered status block
+(`status_key` / `gate_status`, #790). Also `--profile
+interactive|overnight|ci` presets (#463); the `writable_paths` glob + bash
+refusal unless the glob ends in `**` (#280); a run-start + doctor warning
+when a dollar ceiling meets an unpriced model (#627), with pin-collector
+coverage for branch overrides and `llm_fallbacks` (#785); the `openai-compat`
+Meta Muse gaps (#793); the root-package helper refactor (#450); the `/trust`
+page (#581), the README/hero TUI GIF (#458), the naming recon memo (#585) and
+the website + architecture + root-docs audit (#799, #800, #805, #806); and
+the deterministic restart fail-fast made overridable (#767) with every
+configured value validated (#775), alternating failing nodes counted (#768)
+and `diagnose` naming the abort (#769). The `Transport boundary` milestone
+(#634 epic) closed with its last child.
 
 ### Pause at a human gate — ✅ shipped (v0.83.0; #732, #749, #753, #754)
 Sub-project 2a of the competitive-analysis plan (2b, the Claude Code skill,

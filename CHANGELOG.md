@@ -13,6 +13,8 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-31
+
 ### Added
 
 - **Structured gate status block (#790).** A `wait.human` gate can carry an
@@ -117,8 +119,10 @@ interleaved with harness internals.
 - **Root docs refreshed against current main (ROADMAP.md, ARCHITECTURE.md,
   CLAUDE.md, trackerbot/chat READMEs).** ROADMAP.md's Now tier drops the
   shipped items (#627, #280, #458, #581, #585, #463, #450, #638, #714) and
-  gains an "On main since v0.83.0 (unreleased)" block plus the open audit
-  follow-ups (#801–#804, #771); ARCHITECTURE.md's Outcome sketch, edge
+  lists the post-v0.83.0 work plus the open audit follow-ups (#801, #802,
+  #804, #771) — the v0.84.0 release prep then folds that list into the
+  shipped v0.84.0 entry and moves the audit follow-ups to Next;
+  ARCHITECTURE.md's Outcome sketch, edge
   priority (else/other/fallback), event list and context namespaces match
   `pipeline/`; CLAUDE.md records the autopilot default-model table, the
   deterministic restart fail-fast, the #627 unpriced-model warning, the pause
@@ -185,12 +189,14 @@ interleaved with harness internals.
   agent tool calls and the token/elapsed meter, then the run summary.
 
 - **Website audit against current main: every `site/content` page checked and stale facts fixed.**
-  The homepage hero now names v0.83.0 (not v0.81.0) and says budget caps are checked
+  The homepage hero now names the current release
+  (v0.83.0 at the time; v0.84.0 after the release prep) and says budget caps are checked
   between nodes. `roadmap.html` matches ROADMAP.md's tiers while reflecting the issue
   tracker and the CHANGELOG: the
   shipped pause-at-gate 2a work, `#627`/`#280`/`#714`/`#463`/`#450`/`#458`/`#581`/`#638`
   and other closed items no longer sit in Now as pending, a v0.82.0 and a v0.83.0 entry
-  plus an "on main since v0.83.0" block were added to Recently shipped, and Next/Later
+  were added to Recently shipped (the post-v0.83.0 block was later folded into the
+  v0.84.0 entry), and Next/Later
   reflect what is actually open. `cli.html`: the `tracker answer`, `--gates` and exit
   code 4 version badges now say v0.83.0 (the `paused_gate` status and `gate_paused` landed in v0.82.0), `--no-tui`
   documents its `--json`/`--gates pause` selection, `tracker answer` lists its `--json`/
