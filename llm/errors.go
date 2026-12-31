@@ -265,11 +265,41 @@ func errorForLimitStatus(statusCode int, base ProviderError) error {
 	case 408:
 		return &RequestTimeoutError{ProviderError: base}
 	case 413:
-		return &ContextLengthError{ProviderError: base}
+		// A 413 can mean context overflow or an oversized request body
+		// (Meta's payload_too_large). Only context-length wording is a
+		// ContextLengthError; everything else is a non-context bad request.
+		if isContextLengthText(base.Msg) {
+			return &ContextLengthError{ProviderError: base}
+		}
+		return &InvalidRequestError{ProviderError: base}
 	case 429:
 		return errorFor429(base)
 	}
 	return nil
+}
+
+// contextLengthPhrases mark error text that reports a request exceeding the
+// model's context window rather than an oversized payload.
+var contextLengthPhrases = []string{
+	"context_length",
+	"context length",
+	"context window",
+	"context_window",
+	"maximum context",
+	"max context",
+	"too many tokens",
+	"prompt is too long",
+	"input is too long",
+	"reduce the length of the",
+	"context limit",
+	"token limit",
+	"exceeds the maximum number of tokens",
+}
+
+// isContextLengthText reports whether an error message uses context-window
+// wording (case-insensitive).
+func isContextLengthText(msg string) bool {
+	return containsAny(strings.ToLower(msg), contextLengthPhrases)
 }
 
 // errorFor429 distinguishes a rate limit (retryable) from account credit/quota

@@ -37,7 +37,8 @@ const (
 // Anthropic and OpenAI adapters share one parser across their Complete and stream
 // paths so a traced (production) call surfaces the same rate-limit metadata a
 // direct Complete call does (#605 / #617). Providers without standard rate-limit
-// headers (Gemini, openai-compat) simply pass empty names and get nil.
+// headers (Gemini, and openai-compat endpoints without them) pass empty names
+// or names the response lacks and get nil.
 func RateLimitFromHeaders(h http.Header, reqRemaining, reqLimit, tokRemaining, tokLimit, reset string, resetKind ResetKind) *RateLimitInfo {
 	rl := &RateLimitInfo{
 		RequestsRemaining: atoiPtr(h.Get(reqRemaining)),

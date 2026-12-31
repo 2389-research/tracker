@@ -16,6 +16,8 @@ func TestModelContextWindow(t *testing.T) {
 		{"smaller window", "cohere", "command-r-08-2024", 128000},
 		{"empty provider falls back to bare lookup", "", "claude-opus-5", 1000000},
 		{"family alias resolves to concrete model", "anthropic", "opus@latest", 1000000},
+		{"custom-gateway provider falls back to model-only entry", "openai-compat", "muse-spark-1.3", 1048576},
+		{"custom-gateway provider unknown model → 0", "openai-compat", "some-unknown-model-xyz", 0},
 		{"unknown model → 0", "anthropic", "some-unknown-model-xyz", 0},
 		{"unresolvable alias → 0", "anthropic", "nosuchfamily@latest", 0},
 	}
