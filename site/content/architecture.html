@@ -346,7 +346,7 @@ graph TB
       <code>activity.jsonl</code>, and <code>--json</code> all consume the same stream. The full list is
       <code>pipeline/events.go</code>; the engine&rsquo;s own table is
       <a href="https://github.com/2389-research/tracker/blob/main/docs/architecture/engine.md#emitted-events">engine.md &sect; Emitted events</a>.
-      The payload names below are the <code>activity.jsonl</code> / NDJSON spellings for the events added or widened since v0.82.0.
+      The payload names below are the <code>activity.jsonl</code> / NDJSON spellings for the events in the table, including payloads added or widened since v0.82.0.
     </p>
     <div class="table-wrap">
       <table>
@@ -354,7 +354,7 @@ graph TB
           <tr><th>Event</th><th>When</th><th>Payload</th></tr>
         </thead>
         <tbody>
-          <tr><td><code>gate_opened</code> / <code>gate_resolved</code></td><td>Around every human-gate interviewer call; a shared <code>gate_id</code> correlates the pair</td><td>Open: <code>gate_mode</code>, <code>gate_label</code>, <code>gate_prompt</code>, <code>gate_choices</code>, <code>gate_default</code>, <code>gate_options</code> (#631), <code>gate_attachments</code> (#788), <code>gate_questions</code> (each <code>GateQuestion</code> carries <code>context</code>). Resolve: <code>gate_response</code>, <code>gate_outcome</code>, <code>gate_actor</code>, <code>gate_timed_out</code>. A gate that paused carries <code>gate_resolution: "paused"</code> and <code>gate_fingerprint</code>.</td></tr>
+          <tr><td><code>gate_opened</code> / <code>gate_resolved</code></td><td>Around every human-gate interviewer call; a shared <code>gate_id</code> correlates the pair</td><td>Open: <code>gate_mode</code>, <code>gate_label</code>, <code>gate_prompt</code>, <code>gate_choices</code>, <code>gate_default</code>, <code>gate_options</code> (#631), <code>gate_attachments</code> (#788), <code>gate_questions</code> (each <code>GateQuestion</code> carries <code>context</code>). Resolve: <code>gate_response</code>, <code>gate_outcome</code>, <code>gate_actor</code>, <code>gate_timed_out</code>. A <code>gate_resolved</code> for, or the <code>gate_paused</code> of, a gate that paused carries <code>gate_resolution: "paused"</code> and <code>gate_fingerprint</code>.</td></tr>
           <tr><td><code>gate_paused</code></td><td>Terminal event for a run that stopped at a human gate in pause mode (<code>TerminalStatus=paused_gate</code>)</td><td>Also <code>gate_node</code>, <code>gate_scope_path</code>, <code>gate_waiting</code>, <code>gate_answer_command</code>.</td></tr>
           <tr><td><code>session_end</code> (agent event)</td><td>A native agent session ends</td><td><code>disposition</code> &mdash; <code>completed</code>, <code>error</code>, <code>empty_response</code>, <code>loop_detected</code>, <code>node_cost_exceeded</code>, <code>no_progress</code>, or <code>max_turns</code> (#754). Claude Code and ACP sessions leave it empty; a parallel node keeps it only when every branch reports the same non-empty token.</td></tr>
           <tr><td><code>warning</code></td><td>A non-fatal run or node warning &mdash; for example the #627 run-start warning that a cost ceiling cannot bound a pinned unpriced model</td><td>Surfaced as a warning line in the TUI, in <code>activity.jsonl</code>, and on the <code>--json</code> stream.</td></tr>

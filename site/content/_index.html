@@ -41,7 +41,7 @@ jsonld:
 
     <ul class="hero-bullets">
       <li><strong>Halt at $5, not $500.</strong> Hard caps on cost, tokens, and wall-time (<code>--max-cost 500 --max-tokens 100000 --max-wall-time 30m</code>). The engine checks between every node and stops with a snapshot on breach.</li>
-      <li><strong>Know exactly what happened.</strong> Every decision, token, and tool call lands in a git-committed, tamper-evident <code>activity.jsonl</code>. <code>tracker diagnose</code> reads it back and tells you which node burned the budget or broke.</li>
+      <li><strong>Know exactly what happened.</strong> Every decision, token, and tool call lands in a tamper-evident <code>activity.jsonl</code> (optionally git-committed through <code>Config.GitArtifacts</code>). <code>tracker diagnose</code> reads it back and tells you which node burned the budget or broke.</li>
       <li><strong>Bound what an agent can touch. <em>(Linux)</em></strong> Declare <code>writable_paths</code> and a Landlock sandbox confines every write &mdash; the agent and its subprocesses &mdash; to the paths you name.</li>
     </ul>
 
@@ -174,8 +174,8 @@ tracker <span class="flag">--json</span> build_product</code></pre>
       </div>
 
       <div class="glass glass-sm outcome-card">
-        <h3>A git-committed record of every decision the run made.</h3>
-        <p>Each edge selection, condition, token count, and node outcome lands in an append-only <code>activity.jsonl</code> written to an integrity-protected path and committed to git. Casual tampering &mdash; a tool subprocess forging a decision edge or faking <code>status=success</code> &mdash; is flagged.</p>
+        <h3>A tamper-evident record of every decision the run made.</h3>
+        <p>Each edge selection, condition, token count, and node outcome lands in an append-only <code>activity.jsonl</code> written to an integrity-protected path &mdash; and, when git artifacts are on (<code>Config.GitArtifacts</code>), committed to git. Casual tampering &mdash; a tool subprocess forging a decision edge or faking <code>status=success</code> &mdash; is flagged.</p>
         <p class="outcome-note">Tamper-<strong>evident</strong>, not tamper-proof: it flags injection, not a same-UID forger, and is never cryptographically verified. All platforms.</p>
       </div>
 

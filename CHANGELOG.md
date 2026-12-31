@@ -143,7 +143,7 @@ interleaved with harness internals.
   and other closed items no longer sit in Now as pending, a v0.82.0 and a v0.83.0 entry
   plus an "on main since v0.83.0" block were added to Recently shipped, and Next/Later
   reflect what is actually open. `cli.html`: the `tracker answer`, `--gates` and exit
-  code 4 version badges now say v0.83.0 (their statuses landed in v0.82.0), `--no-tui`
+  code 4 version badges now say v0.83.0 (the `paused_gate` status and `gate_paused` landed in v0.82.0), `--no-tui`
   documents its `--json`/`--gates pause` selection, `tracker answer` lists its `--json`/
   `--verbose` flags, name resolution includes `estimate`, the `estimate` example matches
   current output, the Claude Code error-mapping row documents `on_permission_denial: warn`
