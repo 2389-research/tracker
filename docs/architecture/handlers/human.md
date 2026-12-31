@@ -486,7 +486,6 @@ top-level context keys via `writes`.
   handler core
 - [`pipeline/handlers/human_attachments.go`](../../../pipeline/handlers/human_attachments.go)
   — gate attachment parsing, bounds and prompt rendering (#788)
-HEAD
 - [`pipeline/handlers/interviewer_pausing.go`](../../../pipeline/handlers/interviewer_pausing.go) /
   [`human_gate_pause.go`](../../../pipeline/handlers/human_gate_pause.go) —
   pause-mode interviewer and the subgraph/manager_loop refusal (#732)
