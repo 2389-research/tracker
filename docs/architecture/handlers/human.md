@@ -364,7 +364,9 @@ With no status block the prompt is byte-identical to before. Interview mode's
 question UI shows its parsed questions instead, so a status block appears on
 `gate_opened` / `gate_status` and in the fallback, not in the question UI. Keys
 and values are responder-visible text only: never shell-interpolated and
-JSON-escaped on the wire.
+JSON-escaped on the wire. In the rendered compact line neither is escaped — a
+` · ` or `: ` inside a key or value is ambiguous there — so a consumer that
+needs structure reads `gate_status`.
 
 **Payload.** `gate_opened` carries the block as `GateDetail.Status` (`status`
 on the event, an ordered `[{"key", "value"}]` array); the `activity.jsonl` gate
