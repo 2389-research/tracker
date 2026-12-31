@@ -57,8 +57,9 @@ and the `writable_paths` spec). The lint deliberately ignores read-only calls.
 
 ## Threat-model table
 
-One row per LLM-callable tool in `agent/tools/` (the 11 types that implement a
-`Name()` method and are registered for the model to call). Verified against the
+One row per LLM-callable tool in `agent/tools/` (the 12 types that implement a
+`Name()` method and can be registered for the model to call; `spawn_agent`
+registers only with a session runner). Verified against the
 code at the cited lines — re-verify with `grep -nE 'os\.[A-Z]|env\.' agent/tools/<file>.go`
 before trusting a row after a refactor.
 
@@ -72,9 +73,10 @@ before trusting a row after a refactor.
 | `grep_search`          | `grep.go`                  | `os.Stat` / `os.Open` (read-only, scoped under `env.WorkingDir()`) | — | — | — | ➖ read-only (no mutation; reads bypass jail by design) |
 | `bash`                 | `bash.go`                  | —                              | (subprocess)                        | (subprocess)       | `env.ExecCommand` (→ `CommandWrapper` → `__jail-exec`) | ✅ yes |
 | `generate_code`        | `generate_code.go`         | —                              | `env.WriteFile` **+ annotated `os.*` fallback when `env==nil`** | — | — | ✅ yes (guarded fallback) |
-| `write_enriched_sprint`| `write_enriched_sprint.go` | —                              | `env.WriteFile` **+ annotated `os.*` fallback when `env==nil`** | — | — | ✅ yes (guarded fallback) |
-| `dispatch_sprints`     | `dispatch_sprints.go`      | `os.Open` (reads the JSONL plan, read-only) | (delegated)            | —                  | —                                | ✅ yes (writes delegated to the jailed `write_enriched_sprint` tool) |
+| `write_enriched_sprint`| `sprintwriter/tool.go`     | —                              | `env.WriteFile` **+ annotated `os.*` fallback when `env==nil`** | — | — | ✅ yes (guarded fallback) |
+| `dispatch_sprints`     | `sprintwriter/dispatch.go` | `os.Open` (reads the JSONL plan, read-only) | (delegated)            | —                  | —                                | ✅ yes (writes delegated to the jailed `write_enriched_sprint` tool) |
 | `spawn_agent`          | `spawn.go`                 | —                              | (child session)                     | (child session)    | child via `SessionRunner`        | ✅ inherited (child session carries its own `env`; no direct `os.*`) |
+| `report_status`        | `report_status.go`         | —                              | — (emits `EventStatusUpdate`)       | —                  | —                                | n/a (no filesystem or subprocess surface) |
 
 Infrastructure files in `agent/tools/` that are **not** LLM-callable tools and
 hold no filesystem-mutation surface: `completer.go` (the `Completer` LLM-client
@@ -108,11 +110,11 @@ func (t *GenerateCodeTool) writeFile(ctx context.Context, path, content string) 
 
 1. `pipeline/handlers/backend_native.go` builds `env`. When
    `sessionCfg.WritablePathsSet` is **true**, it requires `b.env` to be a
-   `*LocalEnvironment` (else it **refuses to start** — `backend_native.go:45-48`),
+   `*LocalEnvironment` (else it **refuses to start** — `backend_native.go:108-111`),
    builds a fresh jailed env via `configureJail`, and assigns it to `env`.
 2. That same `env` is then passed into **both** tools via
-   `tools.WithGenerateEnv(env)` / `tools.WithSprintWriterEnv(env)`
-   (`backend_native.go:114,137`).
+   `tools.WithGenerateEnv(env)` / `sprintwriter.WithSprintWriterEnv(env)`
+   (`backend_native.go:191,215`).
 3. So whenever a jail is active, `t.env` is the **jailed** `*LocalEnvironment`,
    non-nil, and the tool takes the `env.WriteFile` branch.
 4. The `os.*` fallback is therefore reachable **only** when `t.env == nil`,

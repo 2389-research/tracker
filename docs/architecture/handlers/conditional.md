@@ -31,10 +31,12 @@ Supported forms, parsed in priority order: `||` (lowest) → `&&` → clause.
 | `startswith` | `ctx.tool_stdout startswith ERROR` | Prefix match |
 | `endswith` | `ctx.last_response endswith .json` | Suffix match |
 | `in` | `ctx.outcome in success,retry` | Membership against comma-separated set |
-| `not <op>` | `ctx.x not contains foo` | Negated form of `contains`, `startswith`, `endswith`, `in` |
+| `matches` | `ctx.branch matches ^feature/` | Regex match (spaced) |
+| `>` `<` `>=` `<=` | `ctx.count >= 5` | Numeric comparison (surrounding spaces required) |
+| `not <op>` | `ctx.x not contains foo` | Negated form of `contains`, `startswith`, `endswith`, `in`, `matches` |
 | `not <clause>` | `not ctx.outcome = success` | Clause-level negation |
-| `&&` | `ctx.a = 1 && ctx.b = 2` | Logical AND, short-circuited |
-| `\|\|` | `ctx.a = 1 \|\| ctx.b = 2` | Logical OR, short-circuited |
+| `&&` / `and` | `ctx.a = 1 && ctx.b = 2` | Logical AND, short-circuited (`and` is a spaced synonym) |
+| `\|\|` / `or` | `ctx.a = 1 \|\| ctx.b = 2` | Logical OR, short-circuited (`or` is a spaced synonym) |
 
 Empty or whitespace-only conditions evaluate to `true` (equivalent to an
 unconditional edge).
@@ -96,7 +98,7 @@ outgoing edges:
 | Event | When |
 |-------|------|
 | `EventDecisionCondition` | One per conditional edge evaluated — records the expression, match result, and a context snapshot |
-| `EventDecisionEdge` | Emitted once when an edge is selected; records `EdgePriority` (condition / label / suggested / else / weight / lexical / fallback / override) |
+| `EventDecisionEdge` | Emitted once when an edge is selected; records `EdgePriority` (condition / label / other / suggested / else / weight / lexical / fallback / override) |
 | `EventEdgeTiebreaker` | Emitted when two or more equal-weight unconditional edges force a lexical tiebreak |
 | `EventStageFailed` | Emitted by the engine on strict-failure-edge enforcement — node outcome was `fail` and no outgoing edge had a condition (see below) — and on the failure cascade's terminal halt (#653: guards all missed and no `fallback_target` / `on_failure` resolved) |
 
@@ -121,11 +123,15 @@ Evaluated top-down in [`selectEdge`](../../../pipeline/engine_edges.go):
 
 1. **Condition**: first edge whose `when` expression evaluates to true.
 2. **Preferred label**: matches `pctx[preferred_label]` against `edge.Label`
-   (human gate choice-mode).
+   (human gate choice-mode). On a labeled `wait.human` gate whose reply came
+   from freeform input, an unmatched reply routes to the first unconditional
+   edge labeled `other` (priority `other`) or fails the gate (#721).
 3. **Suggested next nodes**: matches `pctx[suggested_next_nodes]` against
    `edge.To` (parallel handler's join hint).
-4. **Weight**: highest `weight` attr wins.
-5. **Lexical**: tie-break among equal-weight unconditional edges.
+4. **Else**: the section-level `else ->` target when every guard/label/suggested
+   match failed and `ctx.outcome != fail` (success-side only, #649).
+5. **Weight**: highest `weight` attr wins.
+6. **Lexical**: tie-break among equal-weight unconditional edges.
 
 ## Example
 

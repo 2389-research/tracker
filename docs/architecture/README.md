@@ -38,6 +38,8 @@ transitions.
 | [`env-policy.md`](./env-policy.md) | Environment trust policy (#659): the three `.env` sources and what each may set (project file = provider keys only; config file adds base URLs and knobs; everything else shell-only), the `internal/envpolicy` registry and its invariant tests, `--env-files` / `TRACKER_ENV_FILES`, doctor provenance, residual risks. |
 | [`security-pr-process.md`](./security-pr-process.md) | The "freeze and prove" process pattern for security-boundary PRs: spec-first threat model → freeze the public API → prove the contract with invariant/property tests → audit-class sweep → small patch against the frozen contract. |
 | [`review-fanout-cost.md`](./review-fanout-cost.md) | Decision record for the `build_product` review fan-out cost asymmetry (#353): why one un-cached parallel reviewer balloons, the shipped containment (per-node `max_cost_usd`, `cost_exceeded_action: fail`, `tracker diagnose` `cost_asymmetry`), and the remaining calibration/reshape levers left un-forced. |
+| [`embedding.md`](./embedding.md) | The supported library seam for downstream products: engine construction, declared inputs, git artifacts/bundle export, cost and budget primitives, terminal status/events, pause/answer (`Config.GateMode`, `tracker.Answer`), run capture, and golden-trace conformance. |
+| [`verify-cadence.md`](./verify-cadence.md) | **Proposal / design note** (#490) on `build_product` verification cadence: why per-milestone `VerifyMilestone` re-derivation is expensive, the phase-boundary and diff-scoped options, and the A/B measurement protocol. No engine or `.dip` change shipped with it. |
 
 ## Engine contract sections (moved out of `CLAUDE.md`)
 
@@ -54,6 +56,9 @@ specification, issue history, and residual risks live in `engine.md`:
 | Restart scoping — dominator-derived natural loops, `restart_budget_reset` (#603, #643) | [`engine.md#restart`](./engine.md#restart) |
 | Agent jail refusal (`jailRefusedOutcome`, #642) and `writable_paths_mode: prefer` degrade (#648) | [`engine.md#agent-jail-refusal-and-writable_paths_mode-642-648`](./engine.md#agent-jail-refusal-and-writable_paths_mode-642-648) |
 | Cost estimation and pricing — dippin pricing source, cache overlay, dated-snapshot fold (#558, #639); budget guard precedence | [`engine.md#cost-estimation-and-pricing-558-639`](./engine.md#cost-estimation-and-pricing-558-639) |
+| Pausing a run — `paused_billing` + `paused_gate`, pause mode / `tracker answer`, run lock, invocation record (#487, #732) | [`engine.md#pausing-paused_billing-paused_gate`](./engine.md#pausing-paused_billing-paused_gate) |
+| Deterministic restart fail-fast — K identical failures, `deterministic_restart_limit: off\|<n>`, every configured tier validated, `ClassifyFailure` kind `deterministic_restart` (#753, #767, #768, #769, #775) | [`engine.md#restart`](./engine.md#restart) |
+| Gate attachments — `attachments_key`, `GateDetail.Attachments`, 256 KiB / 1 MiB caps, prompt rendering, `gate_attachments` on the wire (#788) | [`handlers/human.md#gate-attachments-788`](./handlers/human.md#gate-attachments-788) |
 
 ## Where to start
 

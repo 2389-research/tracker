@@ -20,8 +20,8 @@ A `Session` is single-use — calling `Run` twice returns an error. Callers that
 |------|------|-------------|
 | `Session` | [session.go](../../agent/session.go) | Owns the messages slice, tool registry, event handler, episode log, tool cache, working dir. |
 | `SessionConfig` | [config.go](../../agent/config.go) | All knobs: `MaxTurns`, `Model`, `Provider`, `ContextCompaction`, `ReasoningEffort`, `ResponseFormat`, `ReflectOnError`, `VerifyAfterEdit`, `Localize`, `PlanBeforeExecute`, `PriorEpisodeSummaries`, `Checkpoints`, `LoopDetectionThreshold`, `ToolOutputLimits`. |
-| `SessionResult` | [result.go](../../agent/result.go) | Turns, `MaxTurnsUsed`, `LoopDetected`, `ToolCalls`, accumulated `llm.Usage`, `ContextUtilization`, cache hit/miss, `ToolTimings`, `EpisodeSummary`, `Duration`, `Error`. |
-| `Event` | [events.go](../../agent/events.go) | Tagged-union event with `EventType`, `SessionID`, `NodeID` (stamped by `NodeScopedHandler`), `Turn`, `ToolName`, token usage, trace slice. |
+| `SessionResult` | [result.go](../../agent/result.go) | Turns, `Disposition` (the authoritative stop-reason token, #601), deprecated derived flags (`MaxTurnsUsed`, `LoopDetected`, `NodeCostExceeded`, `NoProgressDetected`), `ToolCalls`, accumulated `llm.Usage`, `ContextUtilization`, cache hit/miss, `ToolTimings`, `EpisodeSummary`, `Duration`, `Error`. |
+| `Event` | [events.go](../../agent/events.go) | Tagged-union event with `EventType`, `SessionID`, `NodeID` (composed as `<scope>/<existing>` by `NodeScopedHandler`, #717), `Disposition` on `EventSessionEnd`, `Turn`, `ToolName`, token usage, trace slice. |
 | `EventHandler` | [events.go](../../agent/events.go) | `HandleEvent(Event)` — the one interface callers implement. `MultiHandler` fans out; `NodeScopedHandler` stamps `NodeID`. |
 | `Completer` | [session.go](../../agent/session.go) | Minimal interface the session needs from the LLM client: `Complete(ctx, *llm.Request) (*llm.Response, error)`. |
 | `Checkpoint` | [checkpoint.go](../../agent/checkpoint.go) | User-message injected at a fraction of `MaxTurns` for mid-budget steering. |
@@ -122,6 +122,7 @@ Tools register by name; the session exposes them to the LLM via `llm.ToolDefinit
 | `grep_search` | [grep.go](../../agent/tools/grep.go) | Ripgrep-style search. |
 | `glob` | [glob.go](../../agent/tools/glob.go) | Glob file listing. |
 | `spawn_agent` | [spawn.go](../../agent/tools/spawn.go) | Recursively launches a child `Session` via `tools.SessionRunner`. |
+| `report_status` | [report_status.go](../../agent/tools/report_status.go) | Emits a plain-language progress update as a first-class `EventStatusUpdate` (#494); always registered. |
 
 `Registry.Execute` wraps the tool's `Execute`, truncates output per `defaultToolOutputLimit` (tool-specific) or a `ToolOutputLimits` override, and synthesizes a tool-error result on panic or unknown-tool calls. A tool may declare `CachePolicyCacheable` to opt into the session's tool cache (see below).
 
@@ -229,7 +230,7 @@ Categorical events a consumer typically cares about:
 - **Lifecycle**: `EventSessionStart`, `EventSessionEnd`, `EventTurnStart`, `EventTurnEnd`, `EventTurnMetrics`.
 - **LLM trace** (live streaming): `EventLLMRequestPreparing`, `EventLLMRequestStart`, `EventLLMReasoning`, `EventLLMText`, `EventLLMToolPrepare`, `EventLLMFinish`, `EventLLMProviderRaw`.
 - **Tools**: `EventToolCallStart`, `EventToolCallEnd`, `EventToolCacheHit`.
-- **Conversation hooks**: `EventTextDelta` (final assistant text), `EventSteeringInjected`, `EventCheckpoint`, `EventContextCompaction`, `EventContextWindowWarning`, `EventVerify`.
+- **Conversation hooks**: `EventTextDelta` (final assistant text), `EventStatusUpdate` (`report_status` tool output, #494), `EventSteeringInjected`, `EventCheckpoint`, `EventContextCompaction`, `EventContextWindowWarning`, `EventVerify`.
 - **Error**: `EventError`.
 
 `TurnMetrics` is attached to `EventTurnMetrics` and carries per-turn input/output tokens, cache read/write, context utilization, tool-cache deltas, duration, and estimated cost (via `llm.EstimateCost` over the session's configured model if the provider didn't fill `Usage.EstimatedCost`).

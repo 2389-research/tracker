@@ -28,6 +28,7 @@ interleaved with harness internals.
   compact line (`milestones: 5 · coverage_gaps: 0 · status: ok`) above the
   prompt body and attachment sections; when absent the prompt is
   byte-identical to before.
+
 - **Gate attachments: named documents on a human gate (#788).** A `wait.human`
   gate can carry its artifacts as structured named documents instead of one
   concatenated `===== file =====` prose blob. The handler reads them from
@@ -114,6 +115,27 @@ interleaved with harness internals.
 ### Changed
 
 - **`build_product` ApprovePlan gate carries its plan documents as named gate attachments (#789).** `ShowPlan` now prints `{"gate_attachments": [{"name", "content"}, …]}` on stdout — the six `.ai/decisions/` documents (`milestones.md`, `requirement-coverage.md`, `spec-ambiguities.md`, `behavioral-contracts.md`, `spec-quality.md`, `spec-forge-log.md`) built with `jq --rawfile` (jq ≥ 1.6 is required in the tool sandbox) — and declares `writes: gate_attachments`. A missing file becomes a short "(not found)" content, so a missing artifact never fails the gate. `ApprovePlan` keeps its authored review prompt, declares `reads: gate_attachments`, and no longer interpolates `${ctx.tool_stdout}`, so the responder sees the `===== <name> =====` sections from the #788 handler with nothing duplicated. `ShowPlan`'s output cap rises to 2 MB for the JSON-escaped payload.
+
+- **Documentation audit against 0.83.0 / current `main`.** Corrected stale and
+  missing facts across `README.md`, `docs/api-stability.md`,
+  `docs/architecture/**`, and the handler deep-dives — pause mode and
+  `tracker answer` (`Config.GateMode`, `PausingInterviewer`, `gate.json`
+  mirror, run lock, `invocation.json`), the pause-aware status/event tables,
+  `deterministic_restart_limit` validation across every configured tier,
+  session `Disposition`, freeform `other`-edge routing and `conditional_fallthrough`
+  priority, gate attachments (`GateDetail.Attachments`, `gate_attachments`, the
+  8 MiB activity-line limit), the unpriced-model run-start warning
+  (`llm.IsPricedForProvider`), `EventWarning` in the TUI, the `writable_paths`
+  glob + bash refusal and `IsFileScopedGlob`, token double-count node-ID
+  composition (#717), inherited subgraph run ids (#718), `--profile`, the
+  `--gateway-url` / `--gateway-kind` Config fields (not env vars), the
+  adapter's typed IR fields (security, tool, branch, defaults), `fan_in_policy`
+  / `quorum`, billing-pause and turn-breach outcomes, `report_status`, and the
+  library seam (`Answer`, `ValidateAnswer`, `WaitingRuns`, `PendingGates`,
+  `GateMode` constants, `ResolveProviderBaseURL*`, `ErrGatewayRouteRefused`,
+  `pipeline.ParseDOTSource`). Also fixed one broken upgrade-guide anchor, two
+  stale README pipeline diagrams and several duplicated/misnamed symbols. Docs
+  only; no code changes.
 
 - **`writable_paths` glob + bash now refuses to start unless the glob ends in `/**` (#280).**
   Landlock bounds the Bash subprocess to the directory ancestor of a glob's

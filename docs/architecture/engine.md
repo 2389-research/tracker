@@ -59,7 +59,11 @@ func (e *Engine) Run(ctx context.Context) (*EngineResult, error)
 
 The options are set-once: `WithPipelineEventHandler`, `WithCheckpointPath`,
 `WithStylesheetResolution`, `WithArtifactDir`, `WithInitialContext`,
-`WithBudgetGuard`, `WithGitArtifacts`, `WithSteeringChan`. Most are
+`WithInitialShellUntrusted` (#714), `WithBudgetGuard`, `WithBaselineUsage`,
+`WithGitArtifacts`, `WithSteeringChan`, `WithBundleIdentity`,
+`WithAnswerCommandFlags` (#732), `WithResumePolicy` (#651), `WithWorkDir`,
+`WithBackendResolver`, and the child-engine wiring `WithInheritedRunIdentity`
+(#718) / `WithInheritedBranchScope` (#734). Most are
 effective no-ops when their arguments are empty/nil: an unset
 `checkpointPath` skips `saveCheckpoint`, a nil `BudgetGuard` short-circuits
 to `BudgetOK`, an empty `steeringCh` drains zero updates, and so on. One
@@ -71,10 +75,12 @@ explicitly. The engine owns no LLM client, no exec environment, no
 interviewer — those are handler-scoped. Handlers are provided by the
 registry.
 
-`EngineResult` carries `RunID`, `Status` (one of `success`, `fail`,
-`budget_exceeded`), `CompletedNodes`, a full context `Snapshot`, the
-`*Trace`, aggregated `*UsageSummary`, and — when applicable — the list of
-budget dimensions that halted the run.
+`EngineResult` carries `RunID`, `Status` (one of `success`,
+`validation_overridden`, `fail`, `budget_exceeded`, `paused_billing`,
+`paused_gate` — an open enum), `CompletedNodes`, a full context `Snapshot`, the
+`*Trace`, aggregated `*UsageSummary`, the list of budget dimensions that halted
+the run (`BudgetLimitsHit`), `ValidationOverrides`, `WorkPreserveFailed`, and
+`PausedGates` (set on a `paused_gate` result).
 
 ## Run loop
 
@@ -130,7 +136,9 @@ run, advance through stored edge selection or re-select) and
 `processActiveNode` (fresh dispatch). The engine clears three routing-hint
 keys on the context before every handler execution (`outcome`,
 `preferred_label`, `suggested_next_nodes`) so a node never inherits a stale
-hint from a previous node.
+hint from a previous node. A subgraph / `manager_loop` child engine starts
+from the parent's `RunID` (`initialRunID`, #718), so its events, trace and
+result carry the parent run id instead of minting a fresh one.
 
 ### Variable expansion
 
@@ -147,9 +155,11 @@ call sites:
    - `ExpandPromptVariables(prompt, ctx)` substitutes only the bare literal
      `$goal` on the `prompt` attr. It does NOT expand `${ctx.*}`.
 2. **Namespaced `${ns.key}` syntax** — applied by `ExpandVariables` in
-   [`pipeline/expand.go`](../../pipeline/expand.go). Supports three
+   [`pipeline/expand.go`](../../pipeline/expand.go). Supports four
    namespaces: `ctx.*` (pipeline context), `params.*` (subgraph
-   parameters), and `graph.*` (graph attributes). Called from:
+   parameters), `graph.*` (graph attributes), and `inputs.*` (declared
+   inputs — untrusted by construction, refused in `tool_command`, #553).
+   Called from:
    - `engine_edges.go` when expanding edge `Condition` expressions before
      evaluation.
    - `handlers/prompt.go` when a codergen/human handler resolves its
@@ -321,12 +331,15 @@ route at some point.
   [`pipeline/checkpoint.go`](../../pipeline/checkpoint.go).
 - **Loaded at startup**: `loadCheckpointAndMerge` restores `RunID`,
   `CompletedNodes`, `RetryCounts`, `Context`, `RestartCount` +
-  `RestartCounts`, `EdgeSelections`, `GateStates` (per-node goal-gate state,
-  #602; a pre-#602 checkpoint's
+  `RestartCounts`, `RestartSignatures` + `LastFailure` (#753),
+  `EdgeSelections`, `GateStates` (per-node goal-gate state, #602; a pre-#602
+  checkpoint's
   `node_outcomes`/`fallback_taken`/`gate_recheck_pending`/`overridden_gates`
   maps are migrated into it one-way on load), `HaltedAt`, `BackendResolved`
   (`backend: auto`'s recorded resolution, seeded into the run's
-  `BackendResolver`; only `native` / `claude-code` are accepted). Graph attrs
+  `BackendResolver`; only `native` / `claude-code` are accepted),
+  `WIPRefs`, `ValidationOverrides`, `MemoEntries`, `PausedGates` +
+  `PriorUsage` (#732). Graph attrs
   (`graph.*`) are re-seeded from the live graph so `--param` overrides don't
   regress to stale checkpoint values.
 - **Restart budget is per resolved loop target AND per iteration of the
@@ -462,12 +475,26 @@ re-running the child on resume would regenerate the question — only a parallel
 branch's gates propagate (`mergeBranchPauses`). `TerminalStatus.IsPaused()`
 covers both paused terminals.
 
+A gate pause is produced by `handlers.PausingInterviewer` (CLI: no terminal on
+stdin, `--json`, or `--gates pause`; library: `Config.GateMode: "pause"`, which
+needs `ArtifactDir`) via `pipeline.NewPausedGateError`; the record lives on
+`Checkpoint.PausedGates` in the secure state dir and is mirrored best-effort to
+`<run dir>/gate.json` (0600, never read back — the checkpoint is
+authoritative). The answer is held in memory only, applies once to the gate
+with the same scope, node and fingerprint, and a run whose recorded
+`GraphDigest` changed is refused by `tracker answer` (see `embedding.md` §4).
+
 For a gate pause the checkpoint also carries `PausedGates` (the authoritative
 waiting-gate records, cleared when the paused node completes) and `PriorUsage`
 (the run's cumulative usage). Resuming a run with `PausedGates` set skips resume
 compaction — the gate must re-render the question it recorded — and seeds the
 budget guard's baseline from `PriorUsage`, so cost and token caps bound the
-whole run across answers. Wall time restarts per segment.
+whole run across answers. Wall time restarts per segment. Every resume of an
+existing checkpoint holds a per-run OS file lock (`pipeline.AcquireRunLock`);
+a second resume of the same run fails with `pipeline.ErrRunLocked`. `tracker
+answer` rebuilds the run from the invocation record at
+`<secure dir>/<runID>/invocation.json` (argv, cwd, `GraphDigest`; see
+`pipeline.SecureInvocationPath`) and refuses a workflow whose digest changed.
 
 Each resume appends a segment to the activity log; audit and `ListRuns` take a
 run's status from its latest segment (entries after the last
@@ -637,6 +664,14 @@ through weight) and
 typed `noMatchingEdgesError`). The fallback step sits **after** `else` in the
 walk but the two never compete: `else` is skipped on a `fail` outcome, and the
 fallback step only runs on one.
+
+**Unmatched freeform reply (#721).** After label routing fails on a labeled
+`wait.human` gate whose reply came from freeform input (`mode: freeform`, or a
+zero-question interview fallback), `selectEdge` routes to the first
+unconditional outgoing edge labeled `other` (or whose `choice:` routing key is
+`other`, case-insensitively) with `edge_priority: other`; if none exists the
+gate fails with an error naming the missing `other` edge. It never falls
+through to `suggested_next_nodes`, `else`, or weight/lexical order.
 
 #### Section-level `else ->` default (#649)
 
@@ -954,7 +989,7 @@ the normalized detail alone, ignoring which node produced it (#768), so a
 two-node loop whose nodes alternate failing with the same detail (A then B,
 same restart target) still trips the fail-fast instead of resetting the count
 on every hop; the node ID stays in the operator-facing signature only. Like
-`terminalFailureHalt` itpreserves uncommitted WIP (#302) and records the halt (`HaltedAt` at the failed
+`terminalFailureHalt` it preserves uncommitted WIP (#302) and records the halt (`HaltedAt` at the failed
 routing node), so `tracker -r` re-enters that node instead of skipping it as
 completed (#762). A different detail resets the
 consecutive count; a restart with no failure signature (a success-driven
@@ -993,7 +1028,11 @@ leading zero, or case variant: `Validate` (`validateDeterministicRestartLimit`)
 rejects a bad graph or node value, the dippin adapter rejects a bad `params:`
 value at load time (dippin has no typed field yet), and an engine handed an
 invalid value anyway fails the run with the config error instead of falling
-back to K=2. Two shapes still keep the full legacy budget — a failure with no
+back to K=2. Every configured tier is parsed, not only the precedence winner
+(#775): a valid higher-precedence value (say the target node's `off`) never
+hides an unparseable lower-precedence one — an invalid graph or node value
+fails the run at the first restart with the same
+`invalid deterministic_restart_limit` error. Two shapes still keep the full legacy budget — a failure with no
 detail (`auto_status` prose), and an alternating-node loop where either hop
 carries no detail or the two hops route to different restart targets (the
 tracker is per-target, #603).
@@ -1249,13 +1288,15 @@ guarantees are unchanged for author pipelines. Contract + invariants C1–C11:
 ## Budget guard
 
 `pipeline.BudgetGuard` ([`pipeline/budget.go`](../../pipeline/budget.go))
-enforces three optional ceilings across the entire run:
+enforces four optional ceilings across the entire run:
 
 ```go
 type BudgetLimits struct {
     MaxTotalTokens int
     MaxCostCents   int
     MaxWallTime    time.Duration
+    StallTimeout   time.Duration // abort when no node completes for this span
+    SleepAware     bool          // exclude suspend spans from wall/stall accounting
 }
 ```
 
@@ -1289,7 +1330,8 @@ sequenceDiagram
 
 Four dimensions: tokens (`UsageSummary.TotalTokens`), cost (cents computed
 from `TotalCostUSD`), wall-time (since `trace.StartTime`), and a stall timeout
-(`StallTimeout`). `BudgetGuard.Check` evaluates them in a **fixed precedence
+(`StallTimeout`; `SleepAware` excludes detected suspend spans from wall-time
+and stall accounting, `--sleep-aware-budget`). `BudgetGuard.Check` evaluates them in a **fixed precedence
 order**: tokens → cost → wall-time → stall.
 When multiple limits are exceeded in the same check, the reported
 `BudgetBreach.Kind` follows this ordering (a simultaneous token + wall-time
@@ -1298,11 +1340,12 @@ breach reports as `tokens`). `BudgetBreach.Kind.String()` populates
 exact limit is not a breach; only strictly exceeding it is.
 
 Configuration flows through `tracker.Config.Budget`, the CLI flags
-`--max-tokens` / `--max-cost` (cents) / `--max-wall-time`, or a `defaults:`
-block in the `.dip` workflow (the adapter writes `max_total_tokens`,
-`max_cost_cents`, `max_wall_time` graph attrs from `WorkflowDefaults`).
-Precedence: CLI flags / `Config.Budget` win; `defaults:` is the fallback,
-folded in by `tracker.ResolveBudgetLimits`. A breach sets
+`--max-tokens` / `--max-cost` (cents) / `--max-wall-time` /
+`--sleep-aware-budget`, or a `defaults:` block in the `.dip` workflow (the
+adapter writes `max_total_tokens`, `max_cost_cents`, `max_wall_time`,
+`stall_timeout` graph attrs from `WorkflowDefaults`; `sleep_aware_budget` is a
+library/graph attr). Precedence: CLI flags / `Config.Budget` win; `defaults:`
+is the fallback, folded in by `tracker.ResolveBudgetLimits`. A breach sets
 `EngineResult.BudgetLimitsHit`, returns `OutcomeBudgetExceeded` /
 `Status=budget_exceeded`, and emits `EventBudgetExceeded`.
 
@@ -1315,8 +1358,11 @@ between nodes:
 
 - **`max_cost_usd` (#304)** — a dollar cap on that single node's spend. When
   the session's cumulative estimated cost exceeds it, the loop stops and sets
-  `SessionResult.NodeCostExceeded`; the engine emits `EventNodeCostLimitExceeded`
-  and routes the node's `fail` edges (it is not turn exhaustion).
+  `SessionResult.NodeCostExceeded`; the `CodergenHandler` emits
+  `EventNodeCostLimitExceeded` and returns `OutcomeRetry` by default (the node
+  retries within its retry budget). With `cost_exceeded_action: fail` (#353) it
+  returns `OutcomeFail`, so the node's `fail` edges route immediately (it is
+  not turn exhaustion).
 - **`no_progress_turns` (#304, refined #531)** — a runaway detector that halts
   the session after K consecutive turns with no progress. "Progress" keys on a
   successful **edit** landing once the agent has shown it edits (an in-session
@@ -1341,10 +1387,26 @@ node before control returns to the engine.
   `llm/pricing.go`) until dippin's `prices.json` carries cache rates, then
   dippin wins. Reasoning is not double-counted (`llm.Usage.OutputTokens`
   already includes it, so the mapping passes `Reasoning: 0`). A model dippin
-  doesn't price → $0 + one-time warning (never a hard fail);
+  doesn't price → $0, never a hard fail; the model-only lookup logs a one-time
+  unknown-model warning, while subscription usage labels and custom-gateway
+  providers (`openai-compat`) are $0 by design and stay silent (#637).
   `TestCatalogModelsArePricedByDippin` (`llm/pricing_test.go`) guards against
   a catalog model silently dropping out of pricing. New/repriced models are
   adopted by bumping the dippin pin.
+- **Run-start warning under a dollar ceiling (#627).** When a dollar ceiling is
+  configured (`--max-cost`, `Config.Budget.MaxCostCents`, a `.dip` `defaults:`
+  `max_cost_cents`, or a positive `max_cost_usd` on the graph or a node) and an
+  agent node pins a model `llm.IsPricedForProvider` says the catalog does not
+  price, the run emits one `warning` event per distinct model before any node
+  runs (visible in the activity log, the TUI, `--json` and console; a library
+  caller with no event handler gets it through the diagnostic warning log).
+  The warning names the model, says the ceiling cannot bound usage priced at
+  $0 for it, and that `--max-tokens` still bounds the run; it never refuses to
+  start. Custom-gateway providers (`openai-compat`) and subscription usage
+  labels are $0 by design and stay silent. The collector covers parallel branch
+  overrides (`branch.<n>.llm_model` / `llm_provider`) and `llm_fallbacks`
+  (#785). `tracker doctor <pipeline.dip>` warns about the same unpriced model
+  next to its deprecated-model warning.
 - **Dated snapshot fold (#639).** dippin's `Lookup` does not strip a trailing
   dated-snapshot suffix (dippin#301), so `llm/pricing.go` routes every lookup
   through `lookupModel` / `lookupProviderModel`, which retry once with a
@@ -1373,7 +1435,11 @@ node before control returns to the engine.
   session only: claude-code and ACP sessions emit no `session_end` and report
   an empty `Disposition`. A parallel node's summed stats keep it only when
   every branch reports the same non-empty token, and leave it empty on
-  disagreement or a missing token.
+  disagreement or a missing token. Nested subgraph / `manager_loop` agents
+  report under one composed node id (`<scope>/<node>`, #717) on both the agent
+  stream (`agent.NodeScopedHandler`) and the pipeline stream
+  (`pipeline.NodeScopedPipelineHandler`), so `pipeline/runusage.go` counts one
+  node's usage once instead of double-booking it.
 
 ## Steering channel
 
@@ -1457,7 +1523,7 @@ The engine emits `PipelineEvent` values via the handler registered with
 |---|---|
 | `pipeline_started` | `Run` begins after `initRunState`. |
 | `pipeline_completed` | Run reaches exit node successfully. |
-| `pipeline_failed` | Context cancellation (`cancelledResult`), max-restart ceiling exceeded (`handleLoopRestart`), or terminal failure built by `failResult` (retry exhausted with no fallback, exit-node goal-gate failure). Handler errors do **not** emit this event — they emit `stage_failed` instead. |
+| `pipeline_failed` | Context cancellation (`cancelledResult`), max-restart ceiling exceeded, deterministic restart fail-fast abort or invalid `deterministic_restart_limit` config abort (`handleLoopRestart`), panic recovery, or terminal failure built by `failResult` (retry exhausted with no fallback, exit-node goal-gate failure). Handler errors do **not** emit this event — they emit `stage_failed` instead. |
 | `stage_started` | Before each handler is dispatched. |
 | `stage_completed` | Handler returned `success`. |
 | `stage_failed` | Handler returned `fail`, strict-failure halted the pipeline, retries were exhausted, or the handler returned a Go error. |
@@ -1470,22 +1536,39 @@ The engine emits `PipelineEvent` values via the handler registered with
 | `loop_restart` | Edge selector picked an already-completed target or traversed a back edge into a loop header; restart budget check. |
 | `restart_budget_reset` | A header's restart reset a nested target's per-target budget and/or re-armed its fallback latch (#643); carries `restart_count` (previous), `reset_by`, `fallback_latch_cleared`. |
 | `resume_rewound` | Once at resume when the run re-enters somewhere other than the checkpoint's current node (#651): an automatic rewind past a fail-closed dead end (an exit-only node, #654) to the node that failed, or an explicit `--from`. `NodeID` = entry node; carries `edge_from` (halted node), `edge_to`, `cleared_nodes`, `rewind_reason`, `outcome_status`. |
-| `warning` | Git commit/tag failure, unknown outcome status, other non-fatal. |
+| `warning` | Git commit/tag failure, unknown outcome status, unpriced-model run-start warning under a cost ceiling (#627), `gate.json` mirror write failure, resume-rewind refusal, other non-fatal. Surfaced in the TUI as `MsgNodeWarning`. |
+| `billing_paused` | Recoverable billing/quota pause terminal (#487); carries `resume_after` when the provider supplied a reset time. |
+| `gate_paused` | Pause-mode terminal waiting at a human gate (#732): names the gate (`Gate.Node`, `Gate.ScopePath`), how many wait (`Gate.Waiting`) and the `tracker answer` command (`Gate.AnswerCommand`). |
+| `gate_opened` / `gate_resolved` | Gate lifecycle (#509) bracket every interviewer call, carrying `GateDetail` on `PipelineEvent.Gate`: question, mode, label, prompt, choices, `Default`, `Options` (#631), `Attachments` (#788), `Questions`; the resolution repeats `GateID` and adds `Response`, `Outcome`, `Actor`, `TimedOut`, `Error`, `Resolution` and `Fingerprint` (#732). |
+| `validation_overridden` | An `override: true` edge was traversed; rides alongside `decision_edge` and carries the override detail. |
+| `node_cost_limit_exceeded` | A node's per-node `max_cost_usd` ceiling was exceeded (#304). |
+| `node_no_progress_detected` | The per-node no-progress detector halted a session (#304/#531). |
+| `work_preserve_failed` | A terminal never-lose-work halt could not preserve uncommitted WIP because the artifact git repo went unavailable and reattach failed (#423). |
+| `bundle_mismatch_forced` | A resume proceeded past a bundle-identity mismatch under `--force-bundle-mismatch`; written to `activity.jsonl` and `--json` before any engine work. |
+| `tool_marker_missing` | A tool node's `marker_grep` regex matched no stdout line. |
+| `tool_route_missing` | A `route_required` tool node emitted no recognized routing signal. |
+| `auto_status_missing` | An `auto_status` agent node completed without a parseable `STATUS:` verdict; carries the response tail and fail-closed flag. |
+| `backend_resolved` | `backend: auto` resolved once per run (or an explicitly chosen claude-code backend announced itself); carries path, version, reason and record flag. |
+| `node_memo_replayed` | A `memoize: true` node was re-entered with the same content-hash input and its stored successful outcome was replayed (#421). |
 | `edge_tiebreaker` | Multiple unconditional edges with equal weight; lexical tiebreak used. |
-| `decision_edge` | Edge selection recorded (carries priority: condition, label, suggested, else, weight, lexical, fallback, override). |
+| `decision_edge` | Edge selection recorded (carries priority: condition, label, other (#721), suggested, else, weight, lexical, fallback, override). |
 | `decision_condition` | Edge condition evaluator ran; records match result. |
 | `decision_outcome` | Handler outcome applied; records token stats and context snapshot. |
 | `decision_restart` | Loop-back restart happened; records cleared node list. |
 | `cost_updated` | After each node, with aggregate `CostSnapshot` (tokens + USD + wall time + per-provider). |
 | `budget_exceeded` | `BudgetGuard.Check` returned a breach. Halts the run. |
-| `conditional_fallthrough` | A node's conditional edges all evaluated false and routing fell through — to an unconditional edge, the `else` target (`edge_priority: else`), or a fallback hop (the #653 cascade); carries the missed conditions. `tracker diagnose` correlates it with `tool_output_truncated` to surface a dropped routing marker. |
+| `conditional_fallthrough` | A node's conditional edges all evaluated false and routing fell through — to an unconditional edge, the `else` target (`edge_priority: else`), or a fallback hop (the #653 cascade); carries the missed conditions. Also emitted with `edge_priority: other` for a labeled human gate whose unmatched freeform reply routes to the `other` edge or fails the gate (#721), even when no conditional edges were evaluated. `tracker diagnose` correlates it with `tool_output_truncated` to surface a dropped routing marker. |
 | `fallback_latched` | A failed node's one-shot fallback was already consumed this iteration (#642); the run dead-stops naming the consumed fallback. Emitted from all three fallback sites via `emitFallbackLatched`. |
 | `tool_timeout` | A tool node exceeded its `timeout:` (#644); the node fails with `OutcomeFail` and `command timed out after <timeout>` appended to `ctx.tool_stderr`. |
 | `tool_output_truncated` | A tool stream overflowed its per-stream cap; carries `stream`, `limit`, `captured_bytes`, `dropped_bytes`. Only the tail is kept. |
 | `jail_degraded` | A `writable_paths_mode: prefer` node ran with an UNJAILED Bash subprocess because Landlock is unavailable (#648); carries `jail_mode`, `jail_reason`, `jail_declared_globs`. Emitted once per attempt, before the first turn. |
 
 All event types are defined in
-[`pipeline/events.go`](../../pipeline/events.go). Decision-class events
+[`pipeline/events.go`](../../pipeline/events.go) plus
+[`pipeline/events_jail.go`](../../pipeline/events_jail.go) (`jail_degraded`)
+and [`pipeline/events_backend.go`](../../pipeline/events_backend.go)
+(`backend_resolved`), with `resume_rewound` in
+[`pipeline/engine_resume.go`](../../pipeline/engine_resume.go). Decision-class events
 carry a `DecisionDetail` payload with routing-relevant context; cost events
 carry a `CostSnapshot`. The TUI and `activity.jsonl` writer consume the same
 stream via `PipelineMultiHandler`.

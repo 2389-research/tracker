@@ -26,7 +26,7 @@ The package has three jobs:
 | `Message` / `ContentPart` | [types.go](../../llm/types.go) | Tagged-union content model (text, image, audio, document, tool call, tool result, thinking, redacted thinking). |
 | `Usage` | [types.go](../../llm/types.go) | Input / output / total / reasoning / cache-read / cache-write tokens, `EstimatedCost`. |
 | `Middleware` / `CompleteHandler` | [middleware.go](../../llm/middleware.go) | One-method interface; onion composition. |
-| `TokenTracker` | [token_tracker.go](../../llm/token_tracker.go) | Per-provider `Usage` accumulator + model-last-seen; also a `Middleware`. |
+| `TokenTracker` | [token_tracker.go](../../llm/token_tracker.go) | Per-`(provider, model)` `Usage` accumulator (last-observed model retained for back-compat accessors); also a `Middleware`. |
 | `RetryMiddleware` | [retry.go](../../llm/retry.go) | Exponential backoff for `Retryable()` errors; honors `RateLimitError.RetryAfter`. |
 | `StreamEvent` / `StreamAccumulator` | [stream.go](../../llm/stream.go) | Canonical stream events plus the accumulator that folds them back into a `Response`. |
 | `TraceEvent` / `TraceObserver` | [trace.go](../../llm/trace.go) | High-level live trace events (`TraceRequestStart`, `TraceText`, `TraceReasoning`, `TraceToolPrepare`, `TraceFinish`, `TraceProviderRaw`). |
@@ -45,6 +45,11 @@ Errors and their classifications (all implement `Retryable()`):
 | `QuotaExceededError` | no | Credit/quota exhaustion (incl. HTTP 402): never retried; the run stops in the resumable `OutcomePausedBilling` terminal (#487), detected by `llm.IsBillingError`. |
 | `RateLimitError` | yes | Backoff per `RetryAfter` if present. |
 | `ServerError` | yes | Provider 5xx, or a stream error whose code is empty or unrecognized (#684). |
+| `AccessDeniedError` | no | Forbidden / access denied (e.g. ChatGPT `usage_not_included`). |
+| `UsageLimitError` | no | Account usage limit reached (e.g. ChatGPT-plan limit); a non-retryable limit, where a billing pause applies. |
+| `RequestTimeoutError` | yes | Client-side request timeout. |
+| `NetworkError` | yes | Transport / connection failure. |
+| `StreamError` | yes | Mid-stream failure with an unclassified cause (see #684 classification). |
 | `ConfigurationError` | no | Missing default provider, unknown provider name. |
 
 All live in [errors.go](../../llm/errors.go).
@@ -119,7 +124,7 @@ flowchart LR
 ```
 
 - `RetryMiddleware` retries on retryable errors with exponential backoff; it uses `RateLimitError.RetryAfter` when present.
-- `TokenTracker` accumulates `resp.Usage` into a per-provider map and remembers the last model seen per provider — later used for cost attribution.
+- `TokenTracker` accumulates `resp.Usage` into a per-`(provider, model)` map (a last-observed model is retained for back-compat accessors) — later used for cost attribution.
 - The trace hook inside `Client.completeWithTrace` fires even when no middleware is registered.
 
 `Client.AddMiddleware` exists so callers can register a `TokenTracker` after building a client from env (tracker's default path uses this).
@@ -133,10 +138,10 @@ flowchart LR
 
 Cost rollup lives in [token_tracker_cost.go](../../llm/token_tracker_cost.go):
 
-- `CostByProvider(resolver)` calls `EstimateCost` per provider, using the resolver to pick the model for pricing. The typical resolver is `tracker.Result.Cost` built over `TokenTracker.ObservedModelResolver(fallbackModel)`.
+- `CostByProvider(resolver)` prices each `(provider, model)` bucket with `EstimateCost`; the resolver supplies a fallback model only for buckets whose model is `""`. The typical resolver is `tracker.Result.Cost` built over `TokenTracker.ObservedModelResolver(fallbackModel)`.
 - `TotalCostUSD(resolver)` sums the above.
 
-`EstimateCost(model, usage)` in [pricing.go](../../llm/pricing.go) resolves the model via `dippin-lang/pricing` (`pricing.Lookup`, which handles ID/alias + the dotted/dashed version fold), maps `llm.Usage → pricing.Usage`, and calls `pricing.Cost` for the base input/output charge (#558). It leaves `pricing.Usage.Reasoning` at 0 because `llm.Usage.OutputTokens` already includes reasoning — passing it would double-count. Cache tokens are priced by a tracker overlay (`overlayCacheMultipliers`): **cache reads default to 10% of input; cache writes are 0 by default and 1.25× on Anthropic** (the published 5-minute rate; a per-model `CacheReadMultiplier`/`CacheWriteMultiplier` in the catalog overrides). The overlay is applied only while dippin's `prices.json` carries no cache rates; once it does, dippin's numbers win. A model dippin does not price returns 0 (no hallucinated cost) and logs a one-time warning.
+`EstimateCost(model, usage)` in [pricing.go](../../llm/pricing.go) resolves the model via `dippin-lang/pricing` (`pricing.Lookup`, which handles ID/alias + the dotted/dashed version fold), maps `llm.Usage → pricing.Usage`, and calls `pricing.Cost` for the base input/output charge (#558). It leaves `pricing.Usage.Reasoning` at 0 because `llm.Usage.OutputTokens` already includes reasoning — passing it would double-count. Cache tokens are priced by a tracker overlay (`overlayCacheMultipliers`): **cache reads default to 10% of input; cache writes are 0 by default and 1.25× on Anthropic** (the published 5-minute rate; a per-model `CacheReadMultiplier`/`CacheWriteMultiplier` in the catalog overrides). The overlay is applied only while dippin's `prices.json` carries no cache rates; once it does, dippin's numbers win. A model dippin does not price returns 0 (no hallucinated cost) and logs a one-time warning. `EstimateCostForProvider` and `IsPricedForProvider(provider, model)` (`llm/pricing.go`) are provider-aware: subscription usage labels and custom-gateway providers (`openai-compat`, #637) are priced at $0 **by design** and count as priced, so they never warn. Tracker's run-start unpriced-model warning under a cost ceiling (#627) calls `IsPricedForProvider` to decide.
 
 `dippin-lang/pricing` is the single source of truth for base prices (#558) — tracker retired its own price table. Before that, tracker maintained per-model `InputCostPerM`/`OutputCostPerM` constants in the catalog; those fields are gone.
 
@@ -205,22 +210,25 @@ Each adapter under `llm/<provider>/` implements `ProviderAdapter`. The layout is
 
 ## Base URL resolution
 
-Tracker's library entry point (`tracker.Run`, `tracker.NewEngine`) resolves each provider's base URL via `tracker.ResolveProviderBaseURL(provider)` in [tracker_client.go](../../tracker_client.go). This is the canonical resolver; adapters do not call it themselves.
+Tracker's library entry point (`tracker.Run`, `tracker.NewEngine`) resolves each provider's base URL via `tracker.ResolveProviderBaseURL(provider)` (lax) / `ResolveProviderBaseURLStrict` in [tracker_client.go](../../tracker_client.go); adapter constructors go through `internal/providerwire` with the run's `Config.GatewayURL` / `Config.GatewayKind`. Adapters do not call the resolver themselves.
 
 ```mermaid
 flowchart TD
-    Start([ResolveProviderBaseURL])
+    Start([ResolveProviderBaseURLWithGateway])
     KeyCheck{"$PROVIDER_BASE_URL set?"}
     UseKey["Return value"]
-    GatewayCheck{"TRACKER_GATEWAY_URL set?"}
+    ArgCheck{"gatewayURL arg<br/>(Config.GatewayURL) set?"}
+    EnvCheck{"TRACKER_GATEWAY_URL set?"}
     Append["Trim trailing /<br/>+ provider suffix"]
     Empty["Return ''<br/>(SDK default)"]
 
     Start --> KeyCheck
     KeyCheck -- yes --> UseKey
-    KeyCheck -- no --> GatewayCheck
-    GatewayCheck -- yes --> Append
-    GatewayCheck -- no --> Empty
+    KeyCheck -- no --> ArgCheck
+    ArgCheck -- yes --> Append
+    ArgCheck -- no --> EnvCheck
+    EnvCheck -- yes --> Append
+    EnvCheck -- no --> Empty
 ```
 
 Provider → env key / suffix mapping:
@@ -232,7 +240,7 @@ Provider → env key / suffix mapping:
 | `gemini` | `GEMINI_BASE_URL` | `/google-ai-studio` |
 | `openai-compat` | `OPENAI_COMPAT_BASE_URL` | `/compat` |
 
-Per-provider env vars always win. `providerwire.ResolveProviderBaseURLWithGateway` (in `internal/providerwire/gateway.go`) is the inner variant that accepts a `gatewayURL` string argument — used by the `--gateway-url` CLI flag, which sets `TRACKER_GATEWAY_URL` before the LLM client is built.
+Per-provider env vars always win. `providerwire.ResolveProviderBaseURLWithGateway` (in `internal/providerwire/gateway.go`) takes a `gatewayURL` / `gatewayKind` argument; the `--gateway-url` / `--gateway-kind` CLI flags set `tracker.Config.GatewayURL` / `GatewayKind` for that run (they do not set process env vars), which take precedence over the `TRACKER_GATEWAY_URL` / `TRACKER_GATEWAY_KIND` fallbacks.
 
 The suffix column above is the `cf-aig` (default) gateway kind. `TRACKER_GATEWAY_KIND=bedrock` selects a different suffix map and fails closed on unsupported (kind, provider) pairs via `ErrGatewayRouteRefused`. See [`bedrock-gateway.md`](./bedrock-gateway.md) for the operator setup recipe, both kinds' suffix conventions, and the bedrock caveats.
 
@@ -279,7 +287,7 @@ c, err := llm.NewClientFromEnv(map[string]func(string) (llm.ProviderAdapter, err
 - **Provider name is `gemini`, not `google`.** The package path is `llm/google/` for historical reasons, but `Name()` returns `gemini`, the env var is `GEMINI_API_KEY` (with `GOOGLE_API_KEY` as a fallback alias), and every other layer uses `gemini`.
 - **OpenAI errors come as 200 + SSE events.** `handleSSEError` is the only place that handles this. Adding a new OpenAI SSE event type without routing it through `handleSSEDataOtherEvents` will silently drop errors.
 - **Middleware runs only on `Complete`.** `Stream` bypasses everything — no retry, no token tracking. Callers that stream manually are responsible.
-- **Pricing presence lives in dippin now (#558).** A model `dippin-lang/pricing` does not price returns `EstimateCost` = 0 (and a one-time unknown-model warning); adding a tracker `defaultCatalog` entry supplies capability metadata but NOT a price. New/repriced models are adopted by bumping the dippin pin. A guard test (`TestCatalogModelsArePricedByDippin`) fails if a catalog model stops being priced by dippin so it can't silently cost $0.
+- **Pricing presence lives in dippin now (#558).** A model `dippin-lang/pricing` does not price returns `EstimateCost` = 0 (and a one-time unknown-model warning); adding a tracker `defaultCatalog` entry supplies capability metadata but NOT a price. New/repriced models are adopted by bumping the dippin pin. A guard test (`TestCatalogModelsArePricedByDippin`) fails if a catalog model stops being priced by dippin so it can't silently cost $0. `IsPricedForProvider(provider, model)` is the provider-aware predicate (subscription labels and `openai-compat` count as priced at $0 by design); the engine's #627 run-start warning and `tracker doctor` use it to flag an unpriced model under a cost ceiling.
 - **Cache tokens price via the tracker overlay.** Reads default to 10% of input; writes are 0 by default and 1.25× on Anthropic (per-model overrides in the catalog). This overlay applies only while dippin carries no cache rates (`overlayCacheMultipliers` skips it once a dippin entry has a non-zero cache rate). If a provider adds a new cache tier, update the overlay — or dippin, once it owns cache rates.
 - **Retry middleware does not reorder errors.** A non-retryable error (auth, quota, context length) is surfaced on the first try, unchanged. `QuotaExceededError` is intentionally non-retryable per CLAUDE.md — retrying against an empty balance is worse than a resumable pause (`OutcomePausedBilling`, #487).
 - **Trace observers may block.** `processAndNotify` calls them synchronously on the stream goroutine. Heavy observers should buffer.

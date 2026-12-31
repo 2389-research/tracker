@@ -24,6 +24,11 @@ Everything about a run — prompts, responses, event stream, per-node outcomes, 
     <runID>/                      ← one directory per run
       activity.jsonl              ← Close-time snapshot of the secure activity log (pipeline + agent + llm events); not live
       checkpoint.json             ← snapshot of the secure checkpoint (completed nodes, retry counts, context, edge selections); not read by resume when a secure copy exists, but resume falls back to it for a legacy run with no secure copy
+      gate.json                   ← pause-mode mirror of the waiting gate(s) (0600, best-effort, #732); a mirror for agents, NEVER read back — the secure checkpoint is authoritative (removed when the paused node completes)
+      workflow.dip                ← verbatim executed source (with Config.Capture; pipeline.SpecSourceFile)
+      workflow.ir.json            ← expanded IR (pipeline.SpecIRFile)
+      inputs/<sha256>.<ext>       ← caller-supplied spec documents when captured (pipeline.SpecInputsDir)
+      run.json                    ← post-run manifest (Config.Capture / tracker run-json)
       <nodeID>/                   ← per-node artifact directory
         prompt.md                 ← the resolved prompt sent to the LLM / tool
         response.md               ← the final response or command output
@@ -34,7 +39,7 @@ Everything about a run — prompts, responses, event stream, per-node outcomes, 
       .gitignore                  ← created when the run is a git repo
 ```
 
-Subdirectory names are node IDs verbatim. A subgraph child's nodes write into the parent run's directory under their own bare node IDs (`<child>/`), so two subgraph instances with overlapping node IDs collide. The `<parent>/<child>` form is only how child events are labeled (`NodeScopedPipelineHandler`) — see [tui.md §Node list](./tui.md).
+Subdirectory names are node IDs verbatim. A subgraph child's nodes write into the parent run's directory under their own bare node IDs (`<child>/`), so two subgraph instances with overlapping node IDs collide. The `<parent>/<child>` form is only how child events are labeled (`NodeScopedPipelineHandler`) — see [tui.md §Node list](./tui.md). The secure state dir beside the activity log also holds `<runID>/invocation.json` (the recorded argv, cwd and `GraphDigest` that `tracker answer` rebuilds from, `pipeline.SecureInvocationPath`) and `<runID>/run.lock` (the per-run resume lock, `pipeline.AcquireRunLock`).
 
 ## Run identity env vars for tool subprocesses
 
@@ -108,9 +113,11 @@ Each entry carries `ts`, `type`, optional `run_id` / `node_id` / `message` / `er
 - **Cost snapshots**: `total_tokens`, `total_cost_usd`, `provider_totals`, `wall_elapsed_ms`.
 - **Tokens per request**: `token_input`, `token_output`.
 - **Tool output**: `tool_name`, `content`, `provider`, `model`.
+- **Gate lifecycle / pause (#509/#631/#732/#788)**: `gate_id`, `gate_mode`, `gate_label`, `gate_prompt`, `gate_choices`, `gate_default`, `gate_options`, `gate_attachments`, `gate_questions`, `gate_response`, `gate_outcome`, `gate_actor`, `gate_timed_out`, `gate_resolution`, `gate_fingerprint`; on `gate_paused`: `gate_node`, `gate_scope_path`, `gate_waiting`, `gate_answer_command`.
+- **Session stop reason (#754)**: `disposition` on `session_end` lines (native sessions only).
 - **Bundle identity** (v0.26.0+): `bundle_identity` (`sha256:<hex>`) on every line when the run was started against a `.dipx` bundle. Empty for plain `.dip` runs. Stamped via three composable layers in `pipeline/handlers/stamping.go` (engine emit, parallel/manager_loop emissions, raw agent/llm JSONL writes) so post-hoc auditors can group activity by bundle.
 
-`tracker.ParseActivityLine` ([tracker_activity.go](../../tracker_activity.go)) is the canonical decoder. It handles two timestamp formats (RFC3339Nano and `2006-01-02T15:04:05.000Z07:00`) because the file has both historically — do not feed `ActivityEntry` through `json.Unmarshal` directly.
+`tracker.ParseActivityLine` ([tracker_activity.go](../../tracker_activity.go)) is the canonical decoder. It handles two timestamp formats (RFC3339Nano and `2006-01-02T15:04:05.000Z07:00`) because the file has both historically — do not feed `ActivityEntry` through `json.Unmarshal` directly. The reader accepts lines up to 8 MiB (`maxActivityLineBytes`) so a worst-case escaped 1 MiB gate-attachment event (#788) does not stop replay.
 
 ## Checkpoint (`checkpoint.json`)
 
@@ -142,7 +149,7 @@ type GateState struct {
 }
 ```
 
-Written after every terminal node outcome via `engine.saveCheckpoint`. The authoritative copy is the secure one at `pipeline.SecureCheckpointPath(runID)` (#559); `<runDir>/checkpoint.json` is a non-authoritative snapshot of it, refreshed on every save, resumes included (#696), for diagnose / audit / run-manifest tooling. On the next `tracker -r <runID>` (with the run's `--artifact-dir` and `-w`, if it used them) the engine loads the secure copy (the snapshot only for a legacy run with no secure copy) and picks up at `CurrentNode`, skipping any node already in `CompletedNodes` (completed set rebuilt lazily for O(1) lookup).
+The struct above is the original shape; the current checkpoint also persists `RestartCounts` (#603), `RestartSignatures` + `LastFailure` (#753), `WIPRefs` (#302), `ValidationOverrides`, `MemoEntries` (#421), `HaltedAt` (#651), `BackendResolved`, and `PausedGates` + `PriorUsage` (#732); `GateState` also carries `FallbackOriginOutcome` / `FallbackOriginReason` / `FallbackOriginKind` (#651). `WriteStageArtifacts` is still the per-node writer. Written after every terminal node outcome via `engine.saveCheckpoint`. The authoritative copy is the secure one at `pipeline.SecureCheckpointPath(runID)` (#559); `<runDir>/checkpoint.json` is a non-authoritative snapshot of it, refreshed on every save, resumes included (#696), for diagnose / audit / run-manifest tooling. On the next `tracker -r <runID>` (with the run's `--artifact-dir` and `-w`, if it used them) the engine loads the secure copy (the snapshot only for a legacy run with no secure copy) and picks up at `CurrentNode`, skipping any node already in `CompletedNodes` (completed set rebuilt lazily for O(1) lookup).
 
 `EdgeSelections` is what makes resume deterministic. Conditions that depended on context values from the previous attempt might evaluate differently after restart, so the engine replays the stored edge choice instead of re-evaluating. See CLAUDE.md §Checkpoint resume is fragile for the restart-counter caveat.
 
