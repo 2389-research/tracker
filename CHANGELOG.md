@@ -20,7 +20,10 @@ interleaved with harness internals.
   tamper-evident audit log, `writable_paths` sandbox, `tracker diagnose`),
   each linking the architecture doc behind it, plus an "Honest limits" section
   and a reserved Benchmarks slot (first scored SWE-bench run tracked in #465).
-  Added "Trust & safety" under Concepts in `site/data/nav.yaml`.
+  Added "Trust & safety" under Concepts in `site/data/nav.yaml`. Also fixes
+  the site nav partial to `hugo.Data` (`.Site.Data` was removed in Hugo 0.171)
+  and corrects the budget-guard dimension list in `docs/architecture/engine.md`
+  (tokens → cost → wall-time → stall).
 
 - **Run-start warning for an unpriced model under a cost ceiling (#627).** When
   a dollar ceiling is configured (`--max-cost`, `Config.Budget.MaxCostCents`, a

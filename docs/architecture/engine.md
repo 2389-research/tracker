@@ -1287,9 +1287,10 @@ sequenceDiagram
     end
 ```
 
-Three dimensions: tokens (`UsageSummary.TotalTokens`), cost (cents computed
-from `TotalCostUSD`), wall-time (since `trace.StartTime`). `BudgetGuard.Check`
-evaluates them in a **fixed precedence order**: tokens → cost → wall-time.
+Four dimensions: tokens (`UsageSummary.TotalTokens`), cost (cents computed
+from `TotalCostUSD`), wall-time (since `trace.StartTime`), and a stall timeout
+(`StallTimeout`). `BudgetGuard.Check` evaluates them in a **fixed precedence
+order**: tokens → cost → wall-time → stall.
 When multiple limits are exceeded in the same check, the reported
 `BudgetBreach.Kind` follows this ordering (a simultaneous token + wall-time
 breach reports as `tokens`). `BudgetBreach.Kind.String()` populates

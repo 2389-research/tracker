@@ -18,13 +18,13 @@ jsonld:
     name: "2389.ai"
   isPartOf:
     "@type": "WebSite"
-    name: "Tracker"
+    name: "Tracker by 2389"
     url: "https://2389-research.github.io/tracker/"
 ---
 
   <section class="hero glass" style="padding: 3rem 2rem;">
     <h1>Trust &amp; safety</h1>
-    <p class="subtitle">tracker is built to be safe to let run unattended. Four guardrails ship in the box &mdash; a hard budget cap, a tamper-evident audit log, a filesystem-write sandbox, and one command to explain any run. Each one links to the doc behind it, and each one comes with its honest limits stated plainly.</p>
+    <p class="subtitle">tracker is built to be safe to let run unattended. Four guardrails ship in the box &mdash; a hard budget cap enforced between nodes, a tamper-evident audit log, a filesystem-write sandbox <em>(Linux)</em>, and one command to explain any run. Each one links to the doc behind it, and each one comes with its honest limits stated plainly.</p>
     <p class="hero-badges">
       <a href="https://github.com/2389-research/tracker/stargazers" aria-label="Star tracker on GitHub">
         <img src="https://img.shields.io/github/stars/2389-research/tracker?style=social" alt="GitHub stars for 2389-research/tracker" loading="lazy" width="120" height="20">
@@ -46,15 +46,16 @@ jsonld:
   <section class="glass" id="budget">
     <h2>Budget <span class="accent">caps</span></h2>
     <p class="lead">
-      Three optional ceilings bound the whole run: tokens, cost (in cents), and wall-clock time.
+      Optional ceilings bound a run &mdash; tokens, cost (in cents), wall-clock time, and a stall timeout.
       Set them as CLI flags or as a <code>defaults:</code> block in the <code>.dip</code> workflow
       &mdash; CLI flags and <code>Config.Budget</code> win, and <code>defaults:</code> is the fallback.
     </p>
     <pre data-lang="bash"><code>tracker <span class="flag">--max-cost</span> 500 <span class="flag">--max-tokens</span> 100000 <span class="flag">--max-wall-time</span> 30m build_product</code></pre>
     <p>
       The engine calls the budget guard after every cost update, <strong>between nodes</strong>. It
-      evaluates the three dimensions in a fixed precedence order &mdash; tokens, then cost, then
-      wall-time &mdash; and thresholds are inclusive: hitting the exact limit is not a breach.
+      evaluates the dimensions in a fixed precedence order &mdash; tokens, then cost, then
+      wall-time, then stall &mdash; and thresholds are inclusive: hitting the exact limit is not
+      a breach.
       On breach the run emits <code>budget_exceeded</code> and stops with
       <code>status=budget_exceeded</code> and a cost snapshot naming the dimension that tripped.
     </p>
@@ -76,7 +77,9 @@ jsonld:
       Every edge selection, condition, token count, tool call, and node outcome lands in an
       append-only <code>activity.jsonl</code>. The live file is written to a secure state dir
       (<code>$TRACKER_AUDIT_DIR/&lt;runID&gt;/</code> or <code>$XDG_STATE_HOME/tracker/runs/&lt;runID&gt;/</code>,
-      falling back to <code>~/.local/state/tracker/runs/&lt;runID&gt;/</code>) with mode
+      then <code>~/.local/state/tracker/runs/&lt;runID&gt;/</code>, Windows
+      <code>%LOCALAPPDATA%\tracker\runs\&lt;runID&gt;</code>, and a last-resort
+      <code>os.TempDir()/tracker-audit/&lt;runID&gt;/</code>) with mode
       <code>0600</code> and <code>O_NOFOLLOW</code>; the authoritative <code>checkpoint.json</code>
       for resume lives in the same secure directory.
     </p>
@@ -84,8 +87,7 @@ jsonld:
       Every runtime-written line is prefixed with a sentinel (<code>\x1f\x1e</code>). Lines lacking
       the sentinel count as <code>runtimeAnomalies.InjectedLines</code> and fire
       <code>SuggestionAuditLogInjection</code> in <code>tracker diagnose</code> &mdash; casual
-      tampering through shell redirection, <code>tee -a</code>, or <code>find ... -delete</code>
-      is flagged. Relative-path reach from a tool subprocess was closed by relocating the log out
+      injected lines (e.g. through shell redirection or <code>tee -a</code>) are flagged. Relative-path reach from a tool subprocess was closed by relocating the log out
       of the workdir, and <code>TRACKER_AUDIT_DIR</code> / <code>XDG_STATE_HOME</code> must be
       absolute paths so the current directory cannot re-anchor the secure log.
     </p>
@@ -118,7 +120,8 @@ jsonld:
     <p>
       The jail fails closed at session setup. It refuses to start on malformed globs, on the
       out-of-process <code>claude-code</code> and <code>acp</code> backends (tracker cannot apply
-      Landlock to them), and on a host without Landlock. Where a host lacks Landlock, a node may
+      Landlock to them), and &mdash; under the default <code>writable_paths_mode: require</code>
+      &mdash; on a host without Landlock. Where a host lacks Landlock, a node may
       opt into <code>writable_paths_mode: prefer</code> (default is <code>require</code>): the
       Bash subprocess then runs <strong>unjailed</strong>, and the degradation is recorded
       everywhere &mdash; a <code>jail_degraded</code> event, a warning line, <code>diagnose</code>
@@ -157,8 +160,9 @@ jsonld:
     <p class="lead">
       Post-run triage reads the recorded <code>status.json</code> and <code>activity.jsonl</code>
       and explains what happened: tool output, stderr, errors, timing anomalies,
-      deterministic-vs-flaky retries, stalled loops, audit-log injection, jail degradation, and
-      the per-provider breakdown naming which budget dimension tripped.
+      deterministic-vs-flaky retries, the deterministic-restart loop fail-fast, audit-log
+      injection, jail degradation, and the budget halt naming which dimension tripped
+      (per-provider token and cost totals are in the run summary).
     </p>
     <p>
       It is a reader of the recorded log &mdash; it explains what happened; it does not guarantee
@@ -200,7 +204,7 @@ jsonld:
             <td>
               Enforced <strong>between nodes</strong>, not exact-to-the-cent: a single step can
               overshoot by its own cost. Thresholds are inclusive (hitting the exact limit is not
-              a breach), and the reported dimension follows tokens &rarr; cost &rarr; wall-time.
+              a breach), and the reported dimension follows tokens &rarr; cost &rarr; wall-time &rarr; stall.
             </td>
           </tr>
           <tr>
