@@ -46,18 +46,13 @@ jsonld:
   <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
     <li><a href="https://github.com/2389-research/tracker/issues/655">#655</a> &mdash; converge the built-in <code>build_product</code> with the tracker-runner fork; the tracker side is done (v0.74.0 &ndash; v0.75.0), the switch is runner-side.</li>
     <li><a href="https://github.com/2389-research/tracker/issues/624">#624</a> / <a href="https://github.com/2389-research/tracker/issues/625">#625</a> &mdash; adopt adversarial review (typed verdicts, deterministic false-positive gate) in the review loop.</li>
-    <li><a href="https://github.com/2389-research/tracker/issues/490">#490</a> / <a href="https://github.com/2389-research/tracker/issues/353">#353</a> &mdash; verification costs about as much as implementation; dedup and cap the review fan-out.</li>
+    <li><a href="https://github.com/2389-research/tracker/issues/490">#490</a> / <a href="https://github.com/2389-research/tracker/issues/353">#353</a> &mdash; verification costs about as much as implementation; dedup and cap the review fan-out (the <code>build_product</code> fan-in quorum question is <a href="https://github.com/2389-research/tracker/issues/807">#807</a>).</li>
     <li><a href="https://github.com/2389-research/tracker/issues/281">#281</a> &mdash; per-OS <code>writable_paths</code> enforcement on macOS (Sandbox) / FreeBSD (Capsicum).</li>
   </ul>
 
   <h3>Parallel-first resilience</h3>
   <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
     <li><a href="https://github.com/2389-research/tracker/issues/420">#420</a> &mdash; branch-scoped retry, context and fix-attempt counters, so branches retry and resume independently.</li>
-  </ul>
-
-  <h3>Transport boundary</h3>
-  <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
-    <li><a href="https://github.com/2389-research/tracker/issues/634">#634</a> &mdash; human-gate artifacts as named attachments, gate status tokens, structured gate payloads. Structured gate <code>options</code> shipped in <a href="https://github.com/2389-research/tracker/issues/631">#631</a> and named attachments in <a href="https://github.com/2389-research/tracker/issues/788">#788</a> (on main, unreleased); the open follow-ups are <a href="https://github.com/2389-research/tracker/issues/789">#789</a> (<code>build_product</code>&rsquo;s ApprovePlan / EscalateReview ship their artifacts as named attachments) and <a href="https://github.com/2389-research/tracker/issues/790">#790</a> (structured gate status block: plan milestones, review N/M branches).</li>
   </ul>
 
   <h3>2 &middot; <code>.dip</code> language &amp; engine expressiveness</h3>
@@ -81,16 +76,16 @@ jsonld:
 
 <section class="glass" id="shipped" style="border-left: 3px solid var(--orange-600);">
   <h2>Recently shipped</h2>
-  <p style="color: var(--text-secondary);">Workstreams that landed across v0.46.0 &rarr; v0.83.0, plus what is on main since v0.83.0. See the <a href="changelog.html">changelog</a> for detail.</p>
+  <p style="color: var(--text-secondary);">Workstreams that landed across v0.46.0 &rarr; v0.84.0. See the <a href="changelog.html">changelog</a> for detail.</p>
+
+  <h3>Structured human gates, run profiles &amp; verification hardening <span class="badge">v0.84.0</span></h3>
+  <p style="color: var(--text-secondary);">A <code>wait.human</code> gate carries its artifacts as named documents &mdash; <code>attachments_key</code> (default <code>gate_attachments</code>), rendered as <code>===== &lt;name&gt; =====</code> sections and carried on <code>gate_opened</code> (#788) &mdash; with the <code>build_product</code> ApprovePlan wiring (#789), and an ordered status block (<code>status_key</code> / <code>gate_status</code>, #790). Also <code>--profile interactive|overnight|ci</code> presets (#463); the <code>writable_paths</code> glob rule &mdash; with bash available a node refuses to start unless its glob ends in <code>/**</code> (#280); a run-start <code>warning</code> when a cost ceiling cannot bound a pinned unpriced model, with the matching <code>tracker doctor</code> check (#627, #785); the <code>openai-compat</code> Meta Muse wire gaps (#793); root-package assembly helpers moved into their owning packages (#450); the TUI GIF in the README and homepage hero (#458), this site&rsquo;s <a href="trust.html">/trust page</a> (#581), the naming recon memo (#585) and the website, architecture and root-docs audit (#799, #800, #805, #806); and the deterministic restart fail-fast made overridable per node (#767) with every configured value validated (#775), alternating failing nodes counted (#768) and <code>diagnose</code> naming the abort (#769).</p>
 
   <h3>Pause at a human gate <span class="badge">v0.83.0</span></h3>
   <p style="color: var(--text-secondary);">Without a terminal on stdin (an agent&rsquo;s shell, CI, a script) or with <code>--json</code>, a run stops at its first human gate in the resumable <code>paused_gate</code> status, exits 4, and <code>tracker answer</code> validates an answer against the checkpoint and resumes the run &mdash; with a library seam (<code>Config.GateMode</code>, <code>tracker.Answer</code>, <code>tracker.WaitingRuns</code>), <code>gate.json</code> mirrored for agents, and a per-run OS file lock on every resume (#732). Also shipped: <code>on_permission_denial: warn</code> and the <code>permission_denied</code> context key (#749), session stop <code>Disposition</code> on <code>session_end</code> and in <code>run.json</code> (#754), the deterministic restart fail-fast (#753), explicit <code>other</code>-edge routing for unmatched freeform gate replies (#721), subgraph accounting fixes (#717, #718), milestone-scoped Go and cargo tests in <code>build_product</code> / superspec (#758, #726), dippin-lang v0.84.0 (#745), and the Hugo 0.166 <code>text/html</code> content allowlist (#638).</p>
 
   <h3>Resume trust &amp; provider-pause hardening <span class="badge">v0.82.0</span></h3>
   <p style="color: var(--text-secondary);">A checkpoint-restored tool_command safe key (<code>outcome</code>, <code>preferred_label</code>, <code>human_response</code>, <code>interview_answers</code>, <code>branch_id</code>) is shell-untrusted on resume, so a tampered checkpoint cannot inject into a tool node&rsquo;s <code>sh -c</code> (#714). A Gemini &ldquo;prepayment credits are depleted&rdquo; 429 pauses as resumable <code>paused_billing</code> instead of retrying into a milestone rejection (#722). A billing pause inside a subgraph or <code>manager_loop</code> child pauses the parent run; a resumed run&rsquo;s status comes from its latest segment; and a paused node or branch no longer emits <code>stage_failed</code>. Also: the <code>paused_gate</code> terminal status and <code>gate_paused</code> event groundwork (#732), and dippin-lang v0.83.0 (#737, #741).</p>
-
-  <h3>On main since v0.83.0 <span class="badge">unreleased</span></h3>
-  <p style="color: var(--text-secondary);">Gate attachments on human gates &mdash; <code>attachments_key</code> (default <code>gate_attachments</code>), rendered as <code>===== &lt;name&gt; =====</code> sections and carried on <code>gate_opened</code> (#788); this site&rsquo;s <a href="trust.html">/trust page</a> (#581); a run-start <code>warning</code> when a cost ceiling cannot bound a pinned unpriced model, with the matching <code>tracker doctor</code> check (#627, #785); <code>--profile interactive|overnight|ci</code> run-flag presets (#463); <code>deterministic_restart_limit: off|&lt;n&gt;</code>, per-node override, fail-closed validation, and the deterministic-restart diagnosis (#767, #768, #769, #775); the <code>writable_paths</code> glob rule &mdash; with bash available, a node refuses to start unless its glob ends in <code>/**</code> (#280); root-package assembly helpers moved into their owning packages (#450); the TUI GIF in the README and homepage hero (#458); and a website audit against current main.</p>
 
   <h3>First win in five minutes <span class="badge">v0.81.0</span></h3>
   <p style="color: var(--text-secondary);">With Claude Code installed and no API key, <code>tracker explain --param question="…"</code> answers a question about your repo (read-only), and <code>tracker quickfix --param change="…"</code> makes one change on its own branch for you to approve, revise or reject (<a href="workflows.html#quickfix">details</a>). Underneath: <code>backend: auto</code>, a keyless start, <code>tool_access: read_only</code>, and a <code>tracker doctor</code> that checks the backends a pipeline needs (<a href="https://github.com/2389-research/tracker/issues/716">#716</a>). Next: a Claude Code skill + <code>install.md</code> so Claude Code can set Tracker up and run these for you.</p>
@@ -140,6 +135,13 @@ jsonld:
     <li><strong>An attention queue</strong>: the runs waiting on you (paused at a gate or on billing, or failed) in one list, with notifications; pause-at-gate (shipped v0.83.0) and <code>tracker answer</code> are its base.</li>
     <li><strong>Runtime <code>for_each</code> fan-out</strong>: fan a node out over a list produced at run time.</li>
   </ul>
+
+  <h3>Backlog follow-ups from the 2026-12-31 audits</h3>
+  <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
+    <li><a href="https://github.com/2389-research/tracker/issues/801">#801</a> &mdash; the built-in freeform labeled gates (<code>quickfix</code>, <code>explain</code>) have no <code>other</code> edge after #721.</li>
+    <li><a href="https://github.com/2389-research/tracker/issues/802">#802</a> &mdash; <code>build_product</code> <code>ShowPlan</code> over the 2 MB cap silently yields zero gate attachments.</li>
+    <li><a href="https://github.com/2389-research/tracker/issues/804">#804</a> &mdash; the library <code>Config.Capture</code> param manifest is never written to <code>run.json</code>.</li>
+  </ul>
 </section>
 
 <section class="glass" id="later">
@@ -173,7 +175,7 @@ jsonld:
 
   <h3>Product &amp; positioning</h3>
   <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
-    <li><a href="https://github.com/2389-research/tracker/issues/460">#460</a>, <a href="https://github.com/2389-research/tracker/issues/461">#461</a>, <a href="https://github.com/2389-research/tracker/issues/464">#464</a> — moved to <a href="#now">Now</a>. <a href="https://github.com/2389-research/tracker/issues/463">#463</a> shipped: progressive-disclosure help (<code>--help</code> / <code>--help-all</code>, v0.66.0) and <code>--profile interactive|overnight|ci</code> presets (on main, unreleased).</li>
+    <li><a href="https://github.com/2389-research/tracker/issues/460">#460</a>, <a href="https://github.com/2389-research/tracker/issues/461">#461</a>, <a href="https://github.com/2389-research/tracker/issues/464">#464</a> — moved to <a href="#now">Now</a>. <a href="https://github.com/2389-research/tracker/issues/463">#463</a> shipped: progressive-disclosure help (<code>--help</code> / <code>--help-all</code>, v0.66.0) and <code>--profile interactive|overnight|ci</code> presets (shipped v0.84.0).</li>
   </ul>
 
   <h3>The 1.0 question</h3>

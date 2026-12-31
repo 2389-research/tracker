@@ -13,6 +13,8 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-31
+
 ### Added
 
 - **Structured gate status block (#790).** A `wait.human` gate can carry an
