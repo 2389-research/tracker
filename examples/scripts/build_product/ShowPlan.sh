@@ -6,6 +6,7 @@ set -u
 # array into the context key. Every document always exists: a missing file
 # becomes a short "(not found)" note inside the attachment, never a non-zero
 # exit that would route ShowPlan -> AbortRun.
+# Requires jq >= 1.6 (--rawfile) on PATH: it builds the escaped JSON.
 
 TMP="$(mktemp -d)" || exit 1
 trap 'rm -rf "$TMP"' EXIT

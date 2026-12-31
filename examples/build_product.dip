@@ -207,7 +207,8 @@ workflow BuildProduct
   # extracts the array into the context key the ApprovePlan gate reads by
   # default. Files are guarded so a (shouldn't-happen) missing artifact becomes
   # a short "(not found)" attachment content, never a strict-fail out of the
-  # run.
+  # run. The script builds the JSON with jq (>= 1.6, --rawfile), so jq must be
+  # on PATH in the tool sandbox (the adversarial-review scripts use it too).
   tool ShowPlan
     label: "Show Plan for Review"
     timeout: 10s
@@ -817,7 +818,7 @@ workflow BuildProduct
     ReadSpec -> AbortRun  when ctx.outcome = fail
     Decompose -> ShowPlan  when ctx.outcome = success
     Decompose -> AbortRun  when ctx.outcome = fail
-    # ShowPlan reads the plan files into ctx.tool_stdout, then the human reviews.
+    # ShowPlan ships the plan files as named gate attachments (ctx.gate_attachments), then the human reviews.
     ShowPlan -> AbortRun  when ctx.outcome = fail
     ShowPlan -> ApprovePlan
     ApprovePlan -> PickNextMilestone  label: "approve"
