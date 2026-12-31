@@ -21,17 +21,24 @@ The contract is minimal. From [`pipeline/handler.go`](../../pipeline/handler.go)
 
 ```go
 const (
-    OutcomeSuccess = "success"
-    OutcomeRetry   = "retry"
-    OutcomeFail    = "fail"
+    OutcomeSuccess TerminalStatus = "success"
+    OutcomeRetry   TerminalStatus = "retry"
+    OutcomeFail    TerminalStatus = "fail"
 )
 
 type Outcome struct {
-    Status             string            // one of the consts above, or a handler-specific value
+    Status             TerminalStatus    // one of the consts above, or a handler-specific value
     ContextUpdates     map[string]string // merged into PipelineContext (dirty-tracked)
     PreferredLabel     string            // picks an outgoing edge by Edge.Label
     SuggestedNextNodes []string          // picks an outgoing edge by Edge.To
+    FreeformReply      bool              // human gate reply came from freeform input (#721)
     Stats              *SessionStats     // optional; populated by codergen
+    FailureReason      string            // short cause surfaced on stage_failed/diagnose (#642/#652)
+    ChildUsage         *UsageSummary     // child-run usage rolled into the parent trace
+    Tool               ToolDetail        // tool-only anomalies (truncation, marker, route, timeout)
+    MissingStatus      *AutoStatusDetail // auto_status verdict absent (#346)
+    OverrideActor      Actor             // interviewer classification for an override edge
+    ChildOverride      []OverrideDetail  // overrides propagated up from a child run
 }
 
 type Handler interface {
@@ -44,7 +51,10 @@ A handler's `Name()` is its registry key — the engine resolves
 `node.Handler` to an implementation via this name. `Execute` is pure with
 respect to the engine: it receives the resolved node (after stylesheet and
 variable expansion) and the shared `*PipelineContext`, and returns an
-outcome or an error. Errors halt the pipeline (after a checkpoint save);
+outcome or an error. Errors halt the pipeline (after a checkpoint save) — except
+a `*pipeline.PauseError`, which stops the run in the resumable
+`paused_billing` / `paused_gate` terminal (see
+[`engine.md#pausing-paused_billing-paused_gate`](./engine.md#pausing-paused_billing-paused_gate));
 `OutcomeFail` is a routable status that participates in edge selection.
 
 The pseudo-status `OutcomeRetry` tells the engine to consult the retry
@@ -102,6 +112,14 @@ Registration has conditional branches driven by `RegistryOption`:
   overrides for tests.
 - **`WithTokenTracker` / `WithAgentEventHandler` / `WithPipelineEventHandler`** —
   observability wiring.
+- **`WithDefaultBackend`** — the global backend name from `--backend` /
+  `Config.Backend` (default for nodes without a per-node `backend:`).
+- **`WithToolHandlerConfig`** — tool-safety overrides (`--bypass-denylist`,
+  allowlist, denylist additions, output limits).
+- **`WithBackendResolver`** — the per-run resolver shared by parallel branches
+  and subgraph children so `backend: auto` resolves once per run.
+- **`WithHandlerBundleIdentity`** — stamps the `.dipx` bundle identity onto
+  handler-emitted events.
 
 The `NewRegistryFactory` helper returns a `pipeline.RegistryFactory` used
 by the subgraph and manager-loop handlers to create child registries whose
@@ -207,9 +225,9 @@ behavior, and invariants. This table is the flat index.
 |---|---|---|---|
 | `codergen` | [`pipeline/handlers/codergen.go`](../../pipeline/handlers/codergen.go) | [`handlers/codergen.md`](./handlers/codergen.md) | LLM agent sessions: resolves prompt, picks backend, runs a session, captures response into `last_response` / `response.<nodeID>`, optionally parses `STATUS:` tokens. |
 | `tool` | [`pipeline/handlers/tool.go`](../../pipeline/handlers/tool.go) | [`handlers/tool.md`](./handlers/tool.md) | Shell command execution with safe-key variable expansion, timeouts, output caps, denylist/allowlist enforcement, and sensitive-env stripping. |
-| `wait.human` | [`pipeline/handlers/human.go`](../../pipeline/handlers/human.go) | [`handlers/human.md`](./handlers/human.md) | Blocking human gate: choice, freeform, yes/no, interview, hybrid review modes. Routed through a pluggable interviewer (TUI, autopilot, webhook). Carries structured attachments from context (`attachments_key`, #788). |
+| `wait.human` | [`pipeline/handlers/human.go`](../../pipeline/handlers/human.go) | [`handlers/human.md`](./handlers/human.md) | Blocking human gate: choice, freeform, yes/no, interview, hybrid review modes. Routed through a pluggable interviewer (TUI, autopilot, webhook). Carries structured attachments (`attachments_key`, #788) and a compact status block (`status_key`, #790) from context. |
 | `parallel` | [`pipeline/handlers/parallel.go`](../../pipeline/handlers/parallel.go) | [`handlers/parallel-fan-in.md`](./handlers/parallel-fan-in.md) | Concurrent fan-out over `parallel_targets`. Spawns one goroutine per branch with an isolated context snapshot; records the fan-in join hint on the typed `Outcome.SuggestedNextNodes` field (#451). The engine's `applyOutcome` is the single point that mirrors that slice into the `suggested_next_nodes` context key, which the edge selector reads. |
-| `parallel.fan_in` | [`pipeline/handlers/fanin.go`](../../pipeline/handlers/fanin.go) | [`handlers/parallel-fan-in.md`](./handlers/parallel-fan-in.md) | Join/aggregation node after a `parallel` dispatch. Reads `parallel.results` JSON; aggregates stats. |
+| `parallel.fan_in` | [`pipeline/handlers/fanin.go`](../../pipeline/handlers/fanin.go) | [`handlers/parallel-fan-in.md`](./handlers/parallel-fan-in.md) | Join/aggregation node after a `parallel` dispatch. Reads `parallel.results` JSON, merges successful-branch context, and evaluates `fan_in_policy` (the parallel handler attaches the aggregated branch stats). |
 | `subgraph` | [`pipeline/subgraph.go`](../../pipeline/subgraph.go) | [`handlers/subgraph.md`](./handlers/subgraph.md) | Executes a named child graph inline. Merges `subgraph_params` with child `vars` defaults, runs a child `Engine` with scoped event handlers, propagates the result outcome. |
 | `conditional` | [`pipeline/handlers/conditional.go`](../../pipeline/handlers/conditional.go) | [`handlers/conditional.md`](./handlers/conditional.md) | Pure routing node: returns `OutcomeSuccess` with no writes and lets the engine's edge condition evaluator pick the next node based on existing context. |
 | `stack.manager_loop` | [`pipeline/handlers/manager_loop.go`](../../pipeline/handlers/manager_loop.go) | [`handlers/manager-loop.md`](./handlers/manager-loop.md) | Async child-pipeline supervisor: launches a child in a goroutine, polls at intervals, evaluates `steer_condition`, and injects the `steer_context` map through the engine's steering channel (legacy `manager.*`-prefixed aliases are still accepted; the unprefixed names win when both are set). Attractor spec 4.11. |

@@ -190,20 +190,21 @@ type ToolDefinition struct {
 
 // Request is the input for Complete() and Stream().
 type Request struct {
-	Model           string            `json:"model"`
-	Messages        []Message         `json:"messages"`
-	Provider        string            `json:"provider,omitempty"`
-	Tools           []ToolDefinition  `json:"tools,omitempty"`
-	ToolChoice      *ToolChoice       `json:"tool_choice,omitempty"`
-	ResponseFormat  *ResponseFormat   `json:"response_format,omitempty"`
-	Temperature     *float64          `json:"temperature,omitempty"`
-	TopP            *float64          `json:"top_p,omitempty"`
-	MaxTokens       *int              `json:"max_tokens,omitempty"`
-	StopSequences   []string          `json:"stop_sequences,omitempty"`
-	ReasoningEffort string            `json:"reasoning_effort,omitempty"`
-	Metadata        map[string]string `json:"metadata,omitempty"`
-	ProviderOptions map[string]any    `json:"provider_options,omitempty"`
-	TraceObservers  []TraceObserver   `json:"-"`
+	Model            string            `json:"model"`
+	Messages         []Message         `json:"messages"`
+	Provider         string            `json:"provider,omitempty"`
+	Tools            []ToolDefinition  `json:"tools,omitempty"`
+	ToolChoice       *ToolChoice       `json:"tool_choice,omitempty"`
+	ResponseFormat   *ResponseFormat   `json:"response_format,omitempty"`
+	Temperature      *float64          `json:"temperature,omitempty"`
+	TopP             *float64          `json:"top_p,omitempty"`
+	MaxTokens        *int              `json:"max_tokens,omitempty"`
+	StopSequences    []string          `json:"stop_sequences,omitempty"`
+	SafetyIdentifier string            `json:"safety_identifier,omitempty"`
+	ReasoningEffort  string            `json:"reasoning_effort,omitempty"`
+	Metadata         map[string]string `json:"metadata,omitempty"`
+	ProviderOptions  map[string]any    `json:"provider_options,omitempty"`
+	TraceObservers   []TraceObserver   `json:"-"`
 }
 
 // FinishReason indicates why generation stopped.

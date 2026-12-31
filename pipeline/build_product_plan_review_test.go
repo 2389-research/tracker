@@ -1,5 +1,6 @@
 // ABOUTME: Guard for the ApprovePlan human gate — it must surface the actual
-// ABOUTME: milestone plan + requirement-coverage table so the operator can review it.
+// ABOUTME: milestone plan + review documents as named gate attachments so the
+// ABOUTME: operator can review them without a duplicated prompt blob.
 package pipeline
 
 import (
@@ -9,33 +10,55 @@ import (
 
 // The ApprovePlan gate historically showed only the static label "Review the
 // milestone plan. Approve, adjust, or reject." with no plan content, so an
-// operator had nothing to review and could only rubber-stamp `approve`. The
-// Decompose agent already writes the plan to .ai/decisions/milestones.md and the
-// spec-coverage table to .ai/decisions/requirement-coverage.md; a ShowPlan tool
-// node must cat both into ctx.tool_stdout, and ApprovePlan must interpolate it
-// (same fullscreen-review pattern as the #407 EscalateMilestone gate).
+// operator had nothing to review and could only rubber-stamp `approve`.
+// Decompose/ReadSpec/SpecLint/the spec-forge loop write the documents under
+// .ai/decisions/; ShowPlan emits them as named gate attachments (#788/#789)
+// into ctx.gate_attachments, and ApprovePlan reads that key (the default
+// attachments_key), so the handler appends each as a `===== <name> =====`
+// section.
 
-// TestBuildProductShowPlanSurfacesPlanFiles pins that a ShowPlan tool node reads
-// the plan and coverage files the operator needs to review.
+// TestBuildProductShowPlanSurfacesPlanFiles pins that ShowPlan reads every plan
+// and review document the operator needs and declares the writes contract the
+// ApprovePlan gate reads.
 func TestBuildProductShowPlanSurfacesPlanFiles(t *testing.T) {
+	g := loadBuildProduct(t)
 	cmd := toolCmd(t, "ShowPlan")
 	for _, want := range []string{
 		".ai/decisions/milestones.md",
 		".ai/decisions/requirement-coverage.md",
+		".ai/decisions/spec-ambiguities.md",
+		".ai/decisions/behavioral-contracts.md",
+		".ai/decisions/spec-quality.md",
+		".ai/decisions/spec-forge-log.md",
 	} {
 		if !strings.Contains(cmd, want) {
-			t.Errorf("ShowPlan command does not surface %s — the operator can't review the plan at the ApprovePlan gate", want)
+			t.Errorf("ShowPlan command does not surface %s — the operator can't review it at the ApprovePlan gate", want)
 		}
+	}
+	n := g.Nodes["ShowPlan"]
+	if !strings.Contains(n.Attrs["writes"], "gate_attachments") {
+		t.Error("ShowPlan does not declare `writes: gate_attachments` — its JSON output never lands in the key the ApprovePlan gate reads")
 	}
 }
 
-// TestBuildProductApprovePlanSurfacesPlan pins that the ApprovePlan gate
-// interpolates the plan content (ctx.tool_stdout from ShowPlan) instead of
-// showing only a bare label, so the review modal renders the real plan.
+// TestBuildProductApprovePlanSurfacesPlan pins that the ApprovePlan gate reads
+// the attachments key and no longer interpolates a concatenated artifact blob
+// into its prompt, so the review modal shows named sections and nothing is
+// duplicated.
 func TestBuildProductApprovePlanSurfacesPlan(t *testing.T) {
-	p := nodePrompt(t, loadBuildProduct(t), "ApprovePlan")
-	if !strings.Contains(p, "${ctx.tool_stdout}") {
-		t.Error("ApprovePlan prompt has no ${ctx.tool_stdout} interpolation — the operator sees only a label and cannot actually review the milestone plan")
+	g := loadBuildProduct(t)
+	n := g.Nodes["ApprovePlan"]
+	p := nodePrompt(t, g, "ApprovePlan")
+	if strings.Contains(p, "${ctx.tool_stdout}") {
+		t.Error("ApprovePlan prompt still interpolates ${ctx.tool_stdout} — the documents are appended as named attachments, so this duplicates the dump")
+	}
+	if !strings.Contains(n.Attrs["reads"], "gate_attachments") {
+		t.Error("ApprovePlan does not declare `reads: gate_attachments` — the attachments contract is invisible to the graph")
+	}
+	for _, want := range []string{"approve", "adjust", "reject", "COVERAGE_GAPS", "auto-hardened"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("ApprovePlan prompt lost review guidance %q — only the artifact dump interpolation should go", want)
+		}
 	}
 }
 

@@ -15,28 +15,26 @@ func applyGateFields(entry *jsonlLogEntry, g *GateDetail) {
 	entry.GateResolution = g.Resolution
 	entry.GateFingerprint = g.Fingerprint
 	entry.GateNode = g.Node
-	entry.GateScopePath = append([]string(nil), g.ScopePath...)
-	if len(entry.GateScopePath) == 0 {
-		entry.GateScopePath = nil
-	}
+	entry.GateScopePath = gateCopy(g.ScopePath)
 	entry.GateWaiting = g.Waiting
 	entry.GateAnswerCommand = g.AnswerCommand
-	if len(g.Choices) > 0 {
-		// Copy to defend against later mutation of the source slice.
-		entry.GateChoices = append([]string(nil), g.Choices...)
-	}
+	// Copy slices to defend against later mutation of the source payload.
+	entry.GateChoices = gateCopy(g.Choices)
 	entry.GateDefault = g.Default
-	if len(g.Options) > 0 {
-		entry.GateOptions = append([]GateOption(nil), g.Options...)
-	}
-	if len(g.Attachments) > 0 {
-		// Copy to defend against later mutation of the source slice.
-		entry.GateAttachments = append([]GateAttachment(nil), g.Attachments...)
-	}
-	if len(g.Question) > 0 {
-		entry.GateQuestions = append([]GateQuestion(nil), g.Question...)
-	}
+	entry.GateOptions = gateCopy(g.Options)
+	entry.GateAttachments = gateCopy(g.Attachments)
+	entry.GateStatus = gateCopy(g.Status)
+	entry.GateQuestions = gateCopy(g.Question)
 	if g.Error != "" && entry.Error == "" {
 		entry.Error = g.Error
 	}
+}
+
+// gateCopy returns a defensive copy of src, nil when src is empty (keeps the
+// omitempty/nil behavior of the log fields).
+func gateCopy[T any](src []T) []T {
+	if len(src) == 0 {
+		return nil
+	}
+	return append([]T(nil), src...)
 }

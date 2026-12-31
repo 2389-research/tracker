@@ -32,7 +32,7 @@ the attrs that support that pattern.
 | `llm_model` | yes | Model ID. Graph `llm_model` applies unless node overrides. |
 | `llm_provider` | yes | Provider name (`anthropic`, `openai`, `gemini`, etc.). |
 | `system_prompt` | no | System message prepended to the session. |
-| `max_turns` | no | Turn limit. Zero/empty → `agent.DefaultConfig()` default. |
+| `max_turns` | no | Turn limit. Zero/empty → `agent.DefaultConfig()` default (80); `-1` means unlimited native turns (external backends reject negative values). |
 | `working_dir` | no | Overrides handler's working dir for this session. A relative value resolves under the run workdir, like tool nodes (`effectiveWorkingDir`, `codergen_workdir.go`). |
 | `command_timeout` | no | Per-tool exec timeout (native backend only — external backends manage this internally). |
 | `reasoning_effort` | yes | `low`/`medium`/`high`/`minimal` for reasoning-capable models. |
@@ -53,6 +53,15 @@ the attrs that support that pattern.
 | `on_permission_denial` | no | claude-code (#749): `fail` (default) fails the node on a tool call Claude Code refused unasked; `warn` only logs the refusal and lets the node finish on its own result (`auto_status`, declared writes, routing). Set it through `params:` until dippin-lang has a typed field. Invalid values fail the node config. |
 | `max_budget_usd` | no | Claude Code budget ceiling. |
 | `acp_agent` | no | ACP agent name (ACP backend). |
+| `turn_breach_policy` | yes | `guard` (default) or `fail` (#303): how a turn-limit breach resolves (see `buildSuccessOutcome`). |
+| `max_cost_usd` | yes | Per-node dollar ceiling (#304); node `0` disables the graph default. Breach sets `node_cost_exceeded`. |
+| `no_progress_turns` | yes | Halt after K consecutive no-progress turns (#304/#531); node `0` disables the graph default. Breach sets `node_no_progress`. |
+| `cost_exceeded_action` | no | What a per-node `max_cost_usd` breach returns: `retry` (default) or `fail` (#353). |
+| `llm_fallbacks` | yes | Ordered comma-separated `provider/model` fallback lanes for billing-exhaustion failover (#486). |
+| `writable_paths` | no | Comma-separated write-jail globs; non-empty enables the `writable_paths` jail (#272). Present-but-empty fails closed. |
+| `writable_paths_mode` | no | `require` (default) or `prefer` — whether a host without Landlock refuses or degrades (#648). |
+| `turn_checkpoint` | no | Persist a between-turns snapshot so `tracker -r` can resume mid-node (#427). |
+| `commit_only` | no | Restrict the node to commit-only operations (#349). |
 | `writes` | no | Comma-separated declared JSON keys to extract from the response into context. |
 
 ## Backend selection
@@ -190,6 +199,10 @@ sequenceDiagram
    `${graph.bar}`, `${params.baz}`) with single-pass resolution.
 3. Applies the fidelity level to select which upstream context keys are
    included as a "Context Summary" prepend.
+4. `Execute` prepends the machine-written `# Runtime` block
+   (`prependRuntimeFacts`, `runtime_facts.go`): absolute working directory,
+   current date, and run/node identity — after all other prompt assembly, so
+   it is outermost for every backend (#347).
 
 The handler also reads `pipeline.InternalKeyArtifactDir` so nested
 subgraph nodes use the parent's artifact directory for writes and the
@@ -204,9 +217,9 @@ every `agent.Event` from the backend and extracts:
 - Full transcript (returned via `collector.transcript()`) — used as the
   artifact written to disk.
 
-Events are simultaneously dispatched via `scopedHandler` (which prefixes
-node IDs for TUI display) so the TUI updates in real-time while the
-collector accumulates the transcript.
+Events are simultaneously dispatched via `scopedHandler`, which composes
+`<scope>/<existing>` into `Event.NodeID` (overwriting only when empty, #717)
+so the TUI updates in real-time while the collector accumulates the transcript.
 
 ## Outcomes produced
 
@@ -215,11 +228,20 @@ Three paths through
 
 ### handleRunError
 
-Triggered when `backend.Run` returns an error.
+Triggered when `backend.Run` returns an error, in this order:
 
 - `llm.ConfigurationError` → hard error returned to the engine (quota,
   auth, model misconfiguration). Pipeline halts.
-- Non-retryable provider error → hard error returned to the engine.
+- Recoverable billing/quota **exhaustion** or a subscription usage limit →
+  `*pipeline.PauseError` with status `paused_billing` (`recoverablePause`,
+  #487/#590) — checkpointed and resumable, not a retry or hard failure.
+- Non-retryable provider error (or `backendFatalError`) → hard error returned
+  to the engine.
+- A `writable_paths` refuse-to-start (`jailRefusedError`) → routable,
+  non-retryable `OutcomeFail` (`jailRefusedOutcome`, #642).
+- A Claude Code refusal (`permissionDeniedError`) → routable, non-retryable
+  `OutcomeFail` (`permissionDeniedOutcome`, #676/#749) that also writes
+  `permission_denied`.
 - Otherwise → `OutcomeRetry` with `last_response` set to the error
   message. Lets the engine's retry policy have a shot.
 
@@ -241,12 +263,15 @@ the lack of final-assistant text is a different issue.
 
 The normal path. Sets `Status = OutcomeSuccess` by default. Two overrides:
 
-- **Turn-limit exhaustion** (`sessResult.MaxTurnsUsed`) → `OutcomeFail`
-  with a `turn_limit_msg` context write. Loop detection
-  (`sessResult.LoopDetected`) produces a slightly different message. On
-  nodes without conditional failure edges, this hits the strict-failure-edge
-  rule and the pipeline stops — which is correct: silently continuing
-  after an agent ran out of turns is almost always a bug.
+- **Turn-limit exhaustion** (`sessResult.MaxTurnsUsed`) writes `turn_limit_msg`
+  and resolves through `classifyBreach` according to `turn_breach_policy`:
+  `fail` (or a non-native backend) → `OutcomeFail` with no marker; under the
+  default `guard`, `LoopDetected` → `OutcomeFail` + `turn_breach_class:
+  pathological`, `BreachVerify == BreachVerifyPassed` → `OutcomeSuccess` +
+  `turn_breach_class: verified_green`, otherwise `OutcomeFail` +
+  `turn_breach_class: operator_decision`. On nodes without conditional failure
+  edges, an `OutcomeFail` hits the strict-failure-edge rule and the pipeline
+  stops. `auto_status` is honored only on normal completion, never on a breach.
 - **`auto_status=true`** → parses the response text for `STATUS:
   success/fail/retry` directives via
   [`parseAutoStatus`](../../../pipeline/handlers/codergen_autostatus.go). The last
@@ -270,15 +295,27 @@ The normal path. Sets `Status = OutcomeSuccess` by default. Two overrides:
 | `last_cost` | when `EstimatedCost > 0` | Dollar cost of the session, formatted to 4 decimals |
 | `last_turns` | when `Turns > 0` | Turn count as integer string |
 | `turn_limit_msg` | on turn exhaustion | Diagnostic message |
+| `node_cost_exceeded` / `node_no_progress` | on the matching per-node guard (#304/#531) | `"true"`; every other agent outcome clears the sibling flag to `""` |
+| `permission_denied` | on the Claude Code refusal fail path (#749) | `<count>: <tool names>` (e.g. `2: Bash, Write`); cleared to `""` by every other agent outcome |
+| `turn_breach_class` | on turn-limit breach | `pathological` / `verified_green` / `operator_decision` |
 | declared `writes` keys | when `writes` attr set | Top-level extraction of JSON fields from `last_response` |
+
+`writes_error` / `writes_warning` are written by `applyDeclaredWrites` (see
+[`context-flow.md` #Returning custom data from a node](../context-flow.md#returning-custom-data-from-a-node)).
 
 ## Events emitted
 
-The codergen handler emits no pipeline events directly. Agent-level events
-from the backend are forwarded to the configured `agent.EventHandler` via
-`NodeScopedHandler`, which prefixes node IDs so the TUI and activity log
-can attribute events correctly. The engine emits `EventStageStarted` /
-`Completed` / `Failed` around `Execute`.
+The codergen handler forwards agent-level events from the backend to the
+configured `agent.EventHandler` via `NodeScopedHandler` (composing
+`<scope>/<existing>` node IDs, #717), so the TUI and activity log attribute
+them correctly. Through its pipeline emitter it also emits
+`EventNodeCostLimitExceeded` / `EventNodeNoProgressDetected` on the per-node
+guards (#304), `EventJailDegraded` when a `writable_paths_mode: prefer` node
+degrades (#648), and `EventBackendResolved` when `backend: auto` resolves or an
+explicit claude-code backend announces itself. The engine emits
+`EventStageStarted` / `Completed` / `Failed` around `Execute`,
+`EventAutoStatusMissing` from `Outcome.MissingStatus` (#346), and handles
+`FreeformReply`, `Tool`, and `ChildUsage` on the outcome.
 
 ## Structured output (response_format)
 
@@ -286,7 +323,7 @@ From `CLAUDE.md`:
 
 > The `response_format: json_object` attribute on agent nodes forces JSON
 > output at the LLM API level. The path: `.dip` file → `AgentConfig.ResponseFormat`
-> → adapter → `node.Attrs["response_format"]` → `codergen.applyResponseFormat()`
+> → adapter → `node.Attrs["response_format"]` → `codergen.applyGenerationParams()`
 > → `SessionConfig.ResponseFormat` → `session.buildResponseFormat()` →
 > `llm.Request.ResponseFormat` → provider translator.
 
@@ -331,10 +368,11 @@ avoid double-counting.
 
 ## Edge cases and gotchas
 
-- **Provider errors are hard failures, not retries.** Quota and auth
-  errors from the LLM propagate out of `Execute` as errors, halting the
-  pipeline. CLAUDE.md explicitly calls this out: "Provider errors
-  (quota, auth, model not found) must hard-fail the pipeline, not retry."
+- **Provider errors are hard failures, not retries — except billing pauses.**
+  Auth and model-not-found errors from the LLM propagate out of `Execute` as
+  errors, halting the pipeline. Billing/quota *exhaustion* and subscription
+  usage limits are the exception: `recoverablePause` stops the run in the
+  resumable `paused_billing` terminal instead. CLAUDE.md states both.
 - **Empty response detection is load-bearing.** Silently succeeding on a
   session with zero output tokens hides provider-side problems.
 - **Claude Code strips Tracker's five provider keys from the subprocess

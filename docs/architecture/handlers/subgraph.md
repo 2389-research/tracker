@@ -118,11 +118,18 @@ at launch time. This means the child sees:
 - Every node's writes so far (`last_response`, `tool_stdout`, `response.<id>`,
   etc.).
 
-The snapshot holds user keys only; the internal namespace is not copied. The
+The snapshot holds user keys only; the internal namespace is not copied. Bound
+`subgraph_params` that match the child's declared value-kind inputs are
+overlaid as `inputs.<name>` (#556); the parent's shell-untrust marks are
+inherited (`WithInitialShellUntrusted`, #714); and an enclosing parallel
+branch's id/index is forwarded (`WithInheritedBranchScope`, #734). The
 parent run's identity (`InternalKeyRunID`, `InternalKeyArtifactDir`) is
 passed explicitly instead, via `WithInheritedRunIdentity` (#657), so the
 child's capture sidecars, tool `TRACKER_RUN_ID` / `TRACKER_RUN_DIR` and
 events correlate with the parent run rather than a fresh child run id. The
+child engine starts from that inherited id (`initialRunID`, #718), so its
+events, trace and result all carry the parent `run_id` (its agents report
+under one composed `<scope>/<node>` id, #717, so usage is counted once). The
 child engine also creates the inherited dir before its first node runs if it
 is missing (#686). The parent has normally created it already, but a library
 caller passing `WithInheritedRunIdentity` a new dir gets it created too.
@@ -137,7 +144,7 @@ updates to the parent context just like any other handler's writes.
 
 | Field | Value |
 |-------|-------|
-| `Status` | `OutcomeSuccess` if `result.Status == OutcomeSuccess`, else `OutcomeFail`. Non-success child statuses (including `OutcomeRetry`, `OutcomeBudgetExceeded`, etc.) all collapse to `OutcomeFail` at the parent level. |
+| `Status` | `OutcomeSuccess` for `OutcomeSuccess` / `OutcomeValidationOverridden` / `OutcomeBudgetExceeded` (the parent's budget guard handles a child budget halt), else `OutcomeFail`. A child billing pause (`paused_billing`) returns its `*pipeline.PauseError` through the error chain so the parent pauses at the subgraph node instead of failing (0.82.0). A gate pause inside a subgraph fails closed in pause mode (#732) — the gate never reaches `PausingInterviewer` (see `handlers/human.md#pause-mode`). |
 | `ContextUpdates` | The child's final context snapshot (`result.Context`). Every key the child wrote is visible to the parent. |
 | `SuggestedNextNodes` | Not set. |
 | `PreferredLabel` | Not set. |
@@ -152,9 +159,10 @@ its own lifecycle events, which are routed through a
   child node `Decompose` inside a parent subgraph node `Planner` shows up as
   `Planner/Decompose` to the outer TUI/logger.
 - **Filters** child pipeline lifecycle events (`EventPipelineStarted`,
-  `EventPipelineCompleted`, `EventPipelineFailed`) — the parent engine
-  already tracks the subgraph node's own stage lifecycle, so the child's
-  pipeline events would double-report.
+  `EventPipelineCompleted`, `EventPipelineFailed`, plus `EventBillingPaused` /
+  `EventGatePaused`) — the parent engine already tracks the subgraph node's
+  own stage lifecycle (and emits the parent's own pause terminal), so the
+  child's pipeline events would double-report.
 
 Agent-level events are similarly scoped by `RegistryFactory`, which the
 caller supplies when constructing the handler. The factory creates a child

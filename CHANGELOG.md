@@ -15,6 +15,20 @@ interleaved with harness internals.
 
 ### Added
 
+- **Structured gate status block (#790).** A `wait.human` gate can carry an
+  ordered key/scalar status block — plan `milestones` / `coverage_gaps` /
+  `status`, or a review's `branches_passed` / `branches_total` — read from
+  context (`status_key` attr, default `gate_status`) as a JSON object. Key
+  order follows the JSON document; string, number and bool values are carried
+  (non-strings in their JSON spelling) and `null`/object/array values are
+  skipped. Keys and values are trimmed, control-stripped and bounded, at most
+  32 tokens. `gate_opened` carries the block as `GateDetail.Status`
+  (`status` on the event; `gate_status` on the activity.jsonl entry and the
+  `--json` NDJSON stream). When present the responder prompt leads with one
+  compact line (`milestones: 5 · coverage_gaps: 0 · status: ok`) above the
+  prompt body and attachment sections; when absent the prompt is
+  byte-identical to before.
+
 - **Gate attachments: named documents on a human gate (#788).** A `wait.human`
   gate can carry its artifacts as structured named documents instead of one
   concatenated `===== file =====` prose blob. The handler reads them from
@@ -100,6 +114,29 @@ interleaved with harness internals.
 
 ### Changed
 
+- **`build_product` ApprovePlan gate carries its plan documents as named gate attachments (#789).** `ShowPlan` now prints `{"gate_attachments": [{"name", "content"}, …]}` on stdout — the six `.ai/decisions/` documents (`milestones.md`, `requirement-coverage.md`, `spec-ambiguities.md`, `behavioral-contracts.md`, `spec-quality.md`, `spec-forge-log.md`) built with `jq --rawfile` (jq ≥ 1.6 is required in the tool sandbox) — and declares `writes: gate_attachments`. A missing file becomes a short "(not found)" content, so a missing artifact never fails the gate. `ApprovePlan` keeps its authored review prompt, declares `reads: gate_attachments`, and no longer interpolates `${ctx.tool_stdout}`, so the responder sees the `===== <name> =====` sections from the #788 handler with nothing duplicated. `ShowPlan`'s output cap rises to 2 MB for the JSON-escaped payload.
+
+- **Documentation audit against 0.83.0 / current `main`.** Corrected stale and
+  missing facts across `README.md`, `docs/api-stability.md`,
+  `docs/architecture/**`, and the handler deep-dives — pause mode and
+  `tracker answer` (`Config.GateMode`, `PausingInterviewer`, `gate.json`
+  mirror, run lock, `invocation.json`), the pause-aware status/event tables,
+  `deterministic_restart_limit` validation across every configured tier,
+  session `Disposition`, freeform `other`-edge routing and `conditional_fallthrough`
+  priority, gate attachments (`GateDetail.Attachments`, `gate_attachments`, the
+  8 MiB activity-line limit), the unpriced-model run-start warning
+  (`llm.IsPricedForProvider`), `EventWarning` in the TUI, the `writable_paths`
+  glob + bash refusal and `IsFileScopedGlob`, token double-count node-ID
+  composition (#717), inherited subgraph run ids (#718), `--profile`, the
+  `--gateway-url` / `--gateway-kind` Config fields (not env vars), the
+  adapter's typed IR fields (security, tool, branch, defaults), `fan_in_policy`
+  / `quorum`, billing-pause and turn-breach outcomes, `report_status`, and the
+  library seam (`Answer`, `ValidateAnswer`, `WaitingRuns`, `PendingGates`,
+  `GateMode` constants, `ResolveProviderBaseURL*`, `ErrGatewayRouteRefused`,
+  `pipeline.ParseDOTSource`). Also fixed one broken upgrade-guide anchor, two
+  stale README pipeline diagrams and several duplicated/misnamed symbols. Docs
+  only; no code changes.
+
 - **`writable_paths` glob + bash now refuses to start unless the glob ends in `/**` (#280).**
   Landlock bounds the Bash subprocess to the directory ancestor of a glob's
   static prefix, so the Bash tier is exact only when the glob's final segment
@@ -167,6 +204,21 @@ interleaved with harness internals.
   missing v0.83.0 Fixed items (#762, the #758 `go list` follow-up).
 
 ### Fixed
+
+- **`openai-compat` adapter closes the Meta Muse wire gaps (#793).** Six
+  small fixes from the #782 spike: base URLs with a trailing slash (including
+  `.../v1/`) normalize to `<host>/v1/chat/completions` instead of a `//v1`
+  path; a tool-less request sends neither `tools` nor `tool_choice` (Meta
+  accepts only `"auto"`, so `tool_choice: "none"` under restricted tool
+  access was a 400); `llm.Request.SafetyIdentifier` is sent as
+  `safety_identifier` when set; HTTP 413 is classified by its message —
+  context-length wording stays `ContextLengthError`, otherwise a non-retryable
+  `InvalidRequestError` (Meta's 413 is `payload_too_large`); the adapter reads
+  the `x-ratelimit-*` headers into `RateLimitInfo` on Complete and Stream (no
+  reset header → `ResetAt` nil); and `ModelContextWindow` falls back to the
+  model-only pricing entry when the provider-scoped lookup is empty or has no
+  context window, so `ModelContextWindow("openai-compat", "muse-spark-1.3")`
+  returns 1048576.
 
 - **Model-pin detection now covers parallel branch overrides and
   `llm_fallbacks` (#785).** The collector behind the #627 run-start unpriced

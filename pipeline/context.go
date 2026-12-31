@@ -131,6 +131,11 @@ const (
 	// attachments_key attr.
 	ContextKeyGateAttachments = "gate_attachments"
 
+	// ContextKeyGateStatus is the default context key holding a human gate's
+	// structured status JSON object (#790). Overridable per node via the
+	// status_key attr.
+	ContextKeyGateStatus = "gate_status"
+
 	// ContextKeyNodePrefix is the prefix for per-node scoped context keys.
 	// After each node completes, ScopeToNode copies dirty keys into this namespace
 	// so downstream nodes can read e.g. "node.MyAgent.last_response" without

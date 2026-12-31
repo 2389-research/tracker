@@ -405,7 +405,6 @@ func (n *Node) ToolConfig() ToolNodeConfig {
 }
 
 // HumanNodeConfig is a typed view over a wait.human node's attributes.
-// DefaultChoice resolves "default_choice" with fallback to "default".
 type HumanNodeConfig struct {
 	Mode           string // "" or "choice" (default — presents outgoing edge labels), "yes_no", "interview", "freeform"
 	DefaultChoice  string // "default_choice" attr, falling back to "default"
@@ -413,6 +412,7 @@ type HumanNodeConfig struct {
 	QuestionsKey   string
 	AnswersKey     string
 	AttachmentsKey string // ctx key holding gate attachments JSON (#788)
+	StatusKey      string // ctx key holding gate status JSON (#790)
 	Timeout        time.Duration
 	TimeoutAction  string // "fail", "default", or "" (unset — treated as "default")
 	// Writes carries the raw "writes:" attr; parse via pipeline.ParseDeclaredKeys.
@@ -427,11 +427,11 @@ func (n *Node) HumanConfig() HumanNodeConfig {
 		QuestionsKey:   n.Attrs["questions_key"],
 		AnswersKey:     n.Attrs["answers_key"],
 		AttachmentsKey: n.Attrs["attachments_key"],
+		StatusKey:      n.Attrs["status_key"],
 		TimeoutAction:  n.Attrs["timeout_action"],
 		Writes:         n.Attrs["writes"],
 	}
-	// default_choice takes precedence over default (matches pre-existing
-	// handler behavior — e.g. human.go:handleHumanTimeout).
+	// default_choice takes precedence over default (matches handler behavior).
 	if v := n.Attrs["default_choice"]; v != "" {
 		cfg.DefaultChoice = v
 	} else {
