@@ -239,6 +239,199 @@ func TestDoctor_UnpricedModelExclusions(t *testing.T) {
 	}
 }
 
+// TestGraphModelPins_ParallelBranchOverride: a branch.<n>.llm_model pin on a
+// parallel node is collected like a direct pin, and its provider resolves
+// from the branch override, else the target node, else the graph default.
+func TestGraphModelPins_ParallelBranchOverride(t *testing.T) {
+	g := pipeline.NewGraph("branchpin")
+	g.Attrs = map[string]string{"llm_provider": "openai"}
+	g.AddNode(&pipeline.Node{ID: "P", Handler: "parallel", Attrs: map[string]string{
+		"branch.0.target":       "A",
+		"branch.0.llm_model":    "unpriced-branch-model",
+		"branch.0.llm_provider": "anthropic",
+	}})
+	g.AddNode(&pipeline.Node{ID: "A", Handler: "codergen", Attrs: map[string]string{
+		"llm_model": "claude-sonnet-4-6", "llm_provider": "anthropic",
+	}})
+
+	pins := graphModelPins(g)
+	want := modelPin{provider: "anthropic", model: "unpriced-branch-model"}
+	if !slicesContainsPin(pins, want) {
+		t.Fatalf("pins = %v, want branch pin %v", pins, want)
+	}
+	got := unpricedModelsForGraph(g)
+	if len(got) != 1 || got[0] != "unpriced-branch-model" {
+		t.Fatalf("unpricedModelsForGraph = %v, want [unpriced-branch-model]", got)
+	}
+}
+
+// TestGraphModelPins_BranchOverrideInheritsTargetProvider: with no provider on
+// the branch, the pin uses the target node's provider (mirroring the clone the
+// parallel handler builds at execution); a custom-gateway target stays silent.
+func TestGraphModelPins_BranchOverrideInheritsTargetProvider(t *testing.T) {
+	g := pipeline.NewGraph("branchpin")
+	g.AddNode(&pipeline.Node{ID: "P", Handler: "parallel", Attrs: map[string]string{
+		"branch.0.target":    "A",
+		"branch.0.llm_model": "unpriced-branch-model",
+	}})
+	g.AddNode(&pipeline.Node{ID: "A", Handler: "codergen", Attrs: map[string]string{
+		"llm_model": "claude-sonnet-4-6", "llm_provider": "openai-compat",
+	}})
+
+	pins := graphModelPins(g)
+	want := modelPin{provider: "openai-compat", model: "unpriced-branch-model"}
+	if !slicesContainsPin(pins, want) {
+		t.Fatalf("pins = %v, want branch pin %v", pins, want)
+	}
+	if got := unpricedModelsForGraph(g); len(got) != 0 {
+		t.Fatalf("custom-gateway branch pin must stay silent, got %v", got)
+	}
+}
+
+// TestGraphModelPins_LLMFallbacks: llm_fallbacks entries on the node or the
+// graph are collected as pins with their own provider; malformed entries are
+// skipped and priced/gateway fallbacks stay silent.
+func TestGraphModelPins_LLMFallbacks(t *testing.T) {
+	g := pipeline.NewGraph("fallbacks")
+	g.Attrs = map[string]string{"llm_fallbacks": "openai/graph-fallback"}
+	g.AddNode(&pipeline.Node{ID: "A", Handler: "codergen", Attrs: map[string]string{
+		"llm_model":     "claude-sonnet-4-6",
+		"llm_provider":  "anthropic",
+		"llm_fallbacks": "badentry, anthropic/unpriced-fallback, openai-compat/gateway-fallback",
+	}})
+
+	pins := graphModelPins(g)
+	for _, want := range []modelPin{
+		{provider: "anthropic", model: "unpriced-fallback"},
+		{provider: "openai-compat", model: "gateway-fallback"},
+	} {
+		if !slicesContainsPin(pins, want) {
+			t.Errorf("pins = %v, missing %v", pins, want)
+		}
+	}
+	got := unpricedModelsForGraph(g)
+	if len(got) != 1 || got[0] != "unpriced-fallback" {
+		t.Fatalf("unpricedModelsForGraph = %v, want [unpriced-fallback]", got)
+	}
+}
+
+// TestGraphModelPins_GraphLLMFallbacks: graph-level llm_fallbacks apply when a
+// node declares none of its own.
+func TestGraphModelPins_GraphLLMFallbacks(t *testing.T) {
+	g := pipeline.NewGraph("graphfallbacks")
+	g.Attrs = map[string]string{
+		"llm_model":     "claude-sonnet-4-6",
+		"llm_provider":  "anthropic",
+		"llm_fallbacks": "openai/unpriced-graph-fallback",
+	}
+	g.AddNode(&pipeline.Node{ID: "A", Handler: "codergen"})
+
+	got := unpricedModelsForGraph(g)
+	if len(got) != 1 || got[0] != "unpriced-graph-fallback" {
+		t.Fatalf("unpricedModelsForGraph = %v, want [unpriced-graph-fallback]", got)
+	}
+}
+
+// slicesContainsPin reports whether pins contains want.
+func slicesContainsPin(pins []modelPin, want modelPin) bool {
+	for _, p := range pins {
+		if p == want {
+			return true
+		}
+	}
+	return false
+}
+
+const parallelBranchModelDip = `workflow branchpin
+  start: Split
+  exit: Done
+
+  agent Worker
+    label: Worker
+    model: claude-sonnet-4-6
+    provider: anthropic
+    prompt: "work"
+
+  parallel Split
+    branch: Worker
+      model: totally-made-up-model
+      provider: anthropic
+
+  fan_in Join <- Worker
+
+  agent Done
+    label: Done
+
+  edges
+    Split -> Worker
+    Worker -> Join
+    Join -> Done
+`
+
+const fallbackModelDip = `workflow fallbackpin
+  start: A
+  exit: B
+
+  agent A
+    label: A
+    model: claude-sonnet-4-6
+    provider: anthropic
+    prompt: "hi"
+    params:
+      llm_fallbacks: anthropic/totally-made-up-fallback
+
+  agent B
+    label: B
+    prompt: "bye"
+
+  edges
+    A -> B
+`
+
+// TestRunStartWarningForParallelBranchOverride: the #627 run-start warning
+// fires for an unpriced model pinned only via a parallel branch override, with
+// the branch override attr naming coming through the real dippin adapter.
+func TestRunStartWarningForParallelBranchOverride(t *testing.T) {
+	rec := &eventRecorder{}
+	_, err := Run(context.Background(), parallelBranchModelDip, Config{
+		Format:       "dip",
+		WorkingDir:   t.TempDir(),
+		LLMClient:    successStub(),
+		Budget:       pipeline.BudgetLimits{MaxCostCents: 400},
+		EventHandler: rec,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got := rec.warnings()
+	if len(got) != 1 || !strings.Contains(got[0], "totally-made-up-model") {
+		t.Fatalf("warnings = %v, want one naming totally-made-up-model", got)
+	}
+	if !rec.warningBeforeFirstStage() {
+		t.Errorf("warning must be emitted before any node runs")
+	}
+}
+
+// TestRunStartWarningForLLMFallbacks: the #627 run-start warning fires for an
+// unpriced llm_fallbacks entry supplied through the dippin adapter.
+func TestRunStartWarningForLLMFallbacks(t *testing.T) {
+	rec := &eventRecorder{}
+	_, err := Run(context.Background(), fallbackModelDip, Config{
+		Format:       "dip",
+		WorkingDir:   t.TempDir(),
+		LLMClient:    successStub(),
+		Budget:       pipeline.BudgetLimits{MaxCostCents: 400},
+		EventHandler: rec,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got := rec.warnings()
+	if len(got) != 1 || !strings.Contains(got[0], "totally-made-up-fallback") {
+		t.Fatalf("warnings = %v, want one naming totally-made-up-fallback", got)
+	}
+}
+
 // TestDoctor_PipelineFileUnpricedModelWarning is the end-to-end doctor check:
 // a .dip pinning an unpriced model surfaces the warning in the Pipeline File
 // check's details (not only the append helper).

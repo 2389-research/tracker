@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/2389-research/tracker/internal/diag"
@@ -145,23 +146,108 @@ func unpricedModelsForGraph(graph *pipeline.Graph) []string {
 }
 
 // graphModelPins returns the effective (provider, model) pairs for the graph's
-// agent (codergen) nodes, using AgentConfig's graph-default fallback. When no
-// agent node yields a model, the workflow default (graph llm_model/llm_provider)
-// is the resolved default model and is returned instead.
+// agent (codergen) nodes — direct node pins, parallel branch overrides
+// (branch.<n>.llm_model / branch.<n>.llm_provider on the parallel node, which
+// the parallel handler copies onto the target node clone at execution) and
+// llm_fallbacks entries (graph default, then node override) — using
+// AgentConfig's graph-default fallback. When no agent node yields a model, the
+// workflow default (graph llm_model/llm_provider plus graph llm_fallbacks) is
+// the resolved default and is returned instead.
 func graphModelPins(graph *pipeline.Graph) []modelPin {
 	seen := map[modelPin]bool{}
 	var pins []modelPin
 	for _, n := range graph.Nodes {
-		if !graphNodePinsModel(n) {
-			continue
+		if graphNodePinsModel(n) {
+			cfg := n.AgentConfig(graph.Attrs)
+			appendPin(&pins, seen, modelPin{provider: cfg.Provider, model: cfg.Model})
+			appendFallbackPins(&pins, seen, cfg.Fallbacks)
 		}
-		cfg := n.AgentConfig(graph.Attrs)
-		appendPin(&pins, seen, modelPin{provider: cfg.Provider, model: cfg.Model})
+		appendBranchOverridePins(graph, n, &pins, seen)
 	}
 	if len(pins) > 0 {
 		return pins
 	}
-	return []modelPin{{provider: graph.Attrs["llm_provider"], model: graph.Attrs["llm_model"]}}
+	appendFallbackPins(&pins, seen, graph.Attrs["llm_fallbacks"])
+	pins = append(pins, modelPin{provider: graph.Attrs["llm_provider"], model: graph.Attrs["llm_model"]})
+	return pins
+}
+
+// appendBranchOverridePins collects model pins declared as branch.<n>.*
+// overrides on a node. The parallel node names a target per branch and the
+// parallel handler clones that target with the branch attrs copied onto it at
+// execution, so each group's effective pin is resolved the same way: target
+// attrs overlaid with the branch overrides, then AgentConfig's graph-default
+// fallback (branch provider wins, else the target node's, else the graph's).
+func appendBranchOverridePins(graph *pipeline.Graph, n *pipeline.Node, pins *[]modelPin, seen map[modelPin]bool) {
+	for _, branchAttrs := range branchAttrGroups(n.Attrs) {
+		if !branchGroupPinsModel(branchAttrs) {
+			continue
+		}
+		cfg := (&pipeline.Node{Attrs: branchEffectiveAttrs(graph, branchAttrs)}).AgentConfig(graph.Attrs)
+		appendPin(pins, seen, modelPin{provider: cfg.Provider, model: cfg.Model})
+		appendFallbackPins(pins, seen, cfg.Fallbacks)
+	}
+}
+
+// branchAttrGroups groups a node's branch.<n>.* attrs by branch index, in
+// ascending index order for deterministic output.
+func branchAttrGroups(attrs map[string]string) []map[string]string {
+	indexed := map[int]map[string]string{}
+	for key, val := range attrs {
+		idx, attr, ok := pipeline.ParseBranchAttrKey(key)
+		if !ok {
+			continue
+		}
+		if indexed[idx] == nil {
+			indexed[idx] = map[string]string{}
+		}
+		indexed[idx][attr] = val
+	}
+	out := make([]map[string]string, 0, len(indexed))
+	for _, idx := range slices.Sorted(maps.Keys(indexed)) {
+		out = append(out, indexed[idx])
+	}
+	return out
+}
+
+// branchGroupPinsModel reports whether a branch.<n>.* group overrides a model,
+// provider, or fallback lane; a group that overrides none of them is already
+// covered by the target node's own pin.
+func branchGroupPinsModel(branchAttrs map[string]string) bool {
+	return branchAttrs["llm_model"] != "" || branchAttrs["llm_provider"] != "" || branchAttrs["llm_fallbacks"] != ""
+}
+
+// branchEffectiveAttrs returns the target node's attrs overlaid with a
+// branch.<n>.* group (minus its target key), mirroring applyBranchOverrides in
+// the parallel handler. A group naming an unknown target falls back to the
+// branch attrs alone.
+func branchEffectiveAttrs(graph *pipeline.Graph, branchAttrs map[string]string) map[string]string {
+	attrs := map[string]string{}
+	if target := graph.Nodes[branchAttrs["target"]]; target != nil {
+		maps.Copy(attrs, target.Attrs)
+	}
+	for k, v := range branchAttrs {
+		if k != "target" {
+			attrs[k] = v
+		}
+	}
+	return attrs
+}
+
+// appendFallbackPins parses the raw llm_fallbacks attr (an ordered
+// comma-separated "provider/model" list) and appends each well-formed lane as
+// a pin. Malformed entries (no "/" or an empty side) are skipped, matching the
+// codergen handler's parser.
+func appendFallbackPins(pins *[]modelPin, seen map[modelPin]bool, raw string) {
+	for _, part := range strings.Split(raw, ",") {
+		provider, model, ok := strings.Cut(part, "/")
+		provider = strings.TrimSpace(provider)
+		model = strings.TrimSpace(model)
+		if !ok || provider == "" || model == "" {
+			continue
+		}
+		appendPin(pins, seen, modelPin{provider: provider, model: model})
+	}
 }
 
 // appendPin adds pin to pins unless the model is empty or the pair is a
