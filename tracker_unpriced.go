@@ -178,6 +178,11 @@ func graphModelPins(graph *pipeline.Graph) []modelPin {
 // execution, so each group's effective pin is resolved the same way: target
 // attrs overlaid with the branch overrides, then AgentConfig's graph-default
 // fallback (branch provider wins, else the target node's, else the graph's).
+// Every branch.<n>.* group is scanned, including a group the runtime would not
+// execute (a target-less group, a target not among the parallel node's edges,
+// or a lower-index duplicate target). That can warn about a phantom model, which
+// is the conservative direction: a warning about a non-running pin costs
+// nothing, a missed warning about a running one costs a ceiling.
 func appendBranchOverridePins(graph *pipeline.Graph, n *pipeline.Node, pins *[]modelPin, seen map[modelPin]bool) {
 	for _, branchAttrs := range branchAttrGroups(n.Attrs) {
 		if !branchGroupPinsModel(branchAttrs) {
