@@ -40,7 +40,7 @@ jsonld:
     </figure>
 
     <ul class="hero-bullets">
-      <li><strong>Halt at $5, not $500.</strong> Hard caps on cost, tokens, and wall-time (<code>--max-cost 500 --max-tokens 100000 --max-wall-time 30m</code>). The engine checks between every step and stops with a snapshot on breach.</li>
+      <li><strong>Halt at $5, not $500.</strong> Hard caps on cost, tokens, and wall-time (<code>--max-cost 500 --max-tokens 100000 --max-wall-time 30m</code>). The engine checks between every node and stops with a snapshot on breach.</li>
       <li><strong>Know exactly what happened.</strong> Every decision, token, and tool call lands in a git-committed, tamper-evident <code>activity.jsonl</code>. <code>tracker diagnose</code> reads it back and tells you which node burned the budget or broke.</li>
       <li><strong>Bound what an agent can touch. <em>(Linux)</em></strong> Declare <code>writable_paths</code> and a Landlock sandbox confines every write &mdash; the agent and its subprocesses &mdash; to the paths you name.</li>
     </ul>
@@ -60,7 +60,7 @@ jsonld:
       Three agent backends &mdash; <strong>native</strong> (Anthropic / OpenAI / Gemini / OpenAI-compat),
       <strong>Claude&nbsp;Code</strong> (subscription auth, file editing, terminal),
       and <strong>ACP</strong> (claude-agent-acp&nbsp;/ codex-acp&nbsp;/ gemini --acp). Mix per node.
-      &middot; Latest: <a href="changelog.html#v0-81-0">v0.81.0</a>
+      &middot; Latest: <a href="changelog.html#v0-83-0">v0.83.0</a>
     </p>
   </section>
 

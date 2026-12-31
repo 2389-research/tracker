@@ -135,6 +135,37 @@ interleaved with harness internals.
   the pipeline panel with status lamps, the streaming per-node activity log of
   agent tool calls and the token/elapsed meter, then the run summary.
 
+- **Website audit against current main: every `site/content` page checked and stale facts fixed.**
+  The homepage hero now names v0.83.0 (not v0.81.0) and says budget caps are checked
+  between nodes. `roadmap.html` matches ROADMAP.md's tiers while reflecting the issue
+  tracker and the CHANGELOG: the
+  shipped pause-at-gate 2a work, `#627`/`#280`/`#714`/`#463`/`#450`/`#458`/`#581`/`#638`
+  and other closed items no longer sit in Now as pending, a v0.82.0 and a v0.83.0 entry
+  plus an "on main since v0.83.0" block were added to Recently shipped, and Next/Later
+  reflect what is actually open. `cli.html`: the `tracker answer`, `--gates` and exit
+  code 4 version badges now say v0.83.0 (their statuses landed in v0.82.0), `--no-tui`
+  documents its `--json`/`--gates pause` selection, `tracker answer` lists its `--json`/
+  `--verbose` flags, name resolution includes `estimate`, the `estimate` example matches
+  current output, the Claude Code error-mapping row documents `on_permission_denial: warn`
+  and `permission_denied`, and the diagnose table has a deterministic-restart-abort row.
+  `architecture.html` now says six terminal statuses, widens the `paused_gate` row with
+  its v0.83.0 parts, adds stall to the budget guard, documents `on_permission_denial: warn`
+  and gate attachments on `wait.human`, corrects the edge-selection order (condition,
+  label, suggested, `else`, weight) and the cache-rate wording, adds a deterministic
+  restart fail-fast card, and gains an Emitted events section (gate payloads incl.
+  `gate_attachments`, `gate_paused`, `session_end` `disposition`, `warning`) plus two
+  Library API cards (sources/catalog/inspection, pause/answer/inputs) matching
+  `docs/architecture/embedding.md`.
+  `models.html` uses `OPENAI_COMPAT_API_KEY` / `OPENAI_COMPAT_BASE_URL` and documents the
+  #627 unpriced-model warning; `glossary.html` adds the paused statuses, `IsPaused()`, the
+  stall budget, gate attachments, `on_permission_denial: warn` and `verify-tests --coverage`;
+  `workflows.html` corrects the quickfix review-gate wording for #721 and the
+  `build_product` edge coverage (94/96, two named edges); `trackerbot.html` fixes the
+  `TRACKERBOT_MODEL` default; `transport.html` lists the gate/disposition payloads, the
+  `PausingInterviewer` seam and the resume file lock; `trust.html` states the
+  unpriced-model ceiling warning; `changelog.html` adds the two
+  missing v0.83.0 Fixed items (#762, the #758 `go list` follow-up).
+
 ### Fixed
 
 - **Model-pin detection now covers parallel branch overrides and

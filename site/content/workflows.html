@@ -106,8 +106,11 @@ jsonld:
     <ul>
       <li><strong>approve</strong> commits to that branch (unsigned, your hooks kept) and prints
         how to look at it, merge it or open a PR. Nothing is merged or pushed.</li>
-      <li><strong>revise</strong> asks what to change and tries again, up to three times; typing
-        anything else at the gate counts as revision feedback.</li>
+      <li><strong>revise</strong> asks what to change and tries again, up to three times.
+        The gate's labels are <code>approve</code>, <code>revise</code> and <code>reject</code>; a
+        reply that matches none of them does not fall back to revise. The gate declares no
+        <code>other</code>-labeled edge, so since v0.83.0 the run halts <code>fail</code> with the
+        worktree and branch kept (<a href="https://github.com/2389-research/tracker/issues/721">#721</a>).</li>
       <li><strong>reject</strong> removes the worktree and branch.</li>
     </ul>
     <p>
@@ -462,8 +465,10 @@ tracker <span class="flag">--autopilot</span> mid deep_review</code></pre>
     <p class="lead">
       Every gate&rsquo;s routing is tested with dippin simulation tests &mdash; scenario
       overrides inject conditions, assertions verify the routing path. No LLM calls.
-      <code>build_product</code>&rsquo;s 52 scenarios cover 95 of its 96 edges (the review
-      fan-out&rsquo;s failure edge can&rsquo;t be simulated), and <code>make dippin-test</code>
+      <code>build_product</code>&rsquo;s 52 scenarios cover 94 of its 96 edges
+      (<code>dippin test -coverage</code>); the two uncovered edges are
+      <code>OperatorDecision -&gt; EscalateMilestone</code> and
+      <code>ReviewParallel -&gt; EscalateVerification</code>. <code>make dippin-test</code>
       runs every suite in pre-commit and CI.
     </p>
     <pre data-lang="json"><code>{
@@ -481,12 +486,13 @@ tracker <span class="flag">--autopilot</span> mid deep_review</code></pre>
 <span class="comment"># 52 tests: 52 passed, 0 failed</span></code></pre>
 
     <p style="margin-top: 1.5rem; color: var(--text-secondary);">
-      For the <em>generated</em> code a build workflow produces, <code>tracker verify-tests [dir] [--race]</code>
+      For the <em>generated</em> code a build workflow produces, <code>tracker verify-tests [dir] [--race] [--coverage]</code>
       <span class="badge">v0.54.0</span> is a milestone-gate fidelity check: it flags Go test bodies that are
       duplicated (byte-for-byte or literal-only differences) so a copied &ldquo;distinct&rdquo; test can't hand out
       false coverage credit, and with <code>--race</code> runs <code>go test -race ./...</code> to catch a suite
       that passes only by timing luck. Exits <code>1</code> on a finding &mdash; drop it into a
       <code>VerifyMilestone</code> tool node. The race pass is opt-in and Go-only (skipped, not failed, when
-      there is no <code>go.mod</code>/<code>go.work</code>).
+      there is no <code>go.mod</code>/<code>go.work</code>). <code>--coverage</code> adds an advisory per-test
+      coverage-attribution pass that never fails the gate.
     </p>
   </section>
