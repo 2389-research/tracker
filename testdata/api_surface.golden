@@ -168,6 +168,7 @@ type ActivityEntry.GateQuestions field []pipeline.GateQuestion
 type ActivityEntry.GateResolution field string
 type ActivityEntry.GateResponse field string
 type ActivityEntry.GateScopePath field []string
+type ActivityEntry.GateStatus field []pipeline.GateStatusToken
 type ActivityEntry.GateTimedOut field bool
 type ActivityEntry.GateWaiting field int
 type ActivityEntry.JailDeclaredGlobs field []string
@@ -524,6 +525,7 @@ type StreamEvent.GateQuestions field []pipeline.GateQuestion
 type StreamEvent.GateResolution field string
 type StreamEvent.GateResponse field string
 type StreamEvent.GateScopePath field []string
+type StreamEvent.GateStatus field []pipeline.GateStatusToken
 type StreamEvent.GateTimedOut field bool
 type StreamEvent.GateWaiting field int
 type StreamEvent.JailDeclaredGlobs field []string

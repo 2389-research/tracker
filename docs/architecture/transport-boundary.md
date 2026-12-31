@@ -236,7 +236,7 @@ decision detail (`edge_from`, `edge_to`, `edge_priority`, `condition_match`,
 `context_snapshot`, `conditions_tried`), the tool diagnostics (`trunc_*`,
 `marker_*`, `route_tail`, `auto_status_*`), the override detail (`override_*`),
 the full `GateDetail` (`gate_mode`, `gate_label`, `gate_prompt`, `gate_choices`,
-`gate_default`, `gate_options`, `gate_attachments`, `gate_questions`, `gate_response`,
+`gate_default`, `gate_options`, `gate_attachments`, `gate_status`, `gate_questions`, `gate_response`,
 `gate_outcome`, `gate_actor`, `gate_timed_out`), per-turn agent usage (`token_input`, `token_output`,
 `cache_read_tokens`, `cache_write_tokens`, `estimated_cost`), and the
 `pipeline_started` node inventory (`snapshot_nodes`, `snapshot_start_node`,

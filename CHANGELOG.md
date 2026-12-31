@@ -15,6 +15,19 @@ interleaved with harness internals.
 
 ### Added
 
+- **Structured gate status block (#790).** A `wait.human` gate can carry an
+  ordered key/scalar status block — plan `milestones` / `coverage_gaps` /
+  `status`, or a review's `branches_passed` / `branches_total` — read from
+  context (`status_key` attr, default `gate_status`) as a JSON object. Key
+  order follows the JSON document; string, number and bool values are carried
+  (non-strings in their JSON spelling) and `null`/object/array values are
+  skipped. Keys and values are trimmed, control-stripped and bounded, at most
+  32 tokens. `gate_opened` carries the block as `GateDetail.Status`
+  (`status` on the event; `gate_status` on the activity.jsonl entry and the
+  `--json` NDJSON stream). When present the responder prompt leads with one
+  compact line (`milestones: 5 · coverage_gaps: 0 · status: ok`) above the
+  prompt body and attachment sections; when absent the prompt is
+  byte-identical to before.
 - **Gate attachments: named documents on a human gate (#788).** A `wait.human`
   gate can carry its artifacts as structured named documents instead of one
   concatenated `===== file =====` prose blob. The handler reads them from

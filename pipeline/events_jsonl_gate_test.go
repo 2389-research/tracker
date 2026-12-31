@@ -218,3 +218,46 @@ func TestJSONL_GateOpenedCarriesAttachments(t *testing.T) {
 		t.Errorf("round-trip GateAttachments = %+v", decoded.GateAttachments)
 	}
 }
+
+// TestJSONL_GateOpenedCarriesStatus pins that a gate's structured status block
+// lands on the JSONL entry as gate_status (#790), in order and copied so a
+// later mutation of the event payload cannot leak into the logged line.
+func TestJSONL_GateOpenedCarriesStatus(t *testing.T) {
+	ev := PipelineEvent{
+		Type:      EventGateOpened,
+		Timestamp: time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC),
+		NodeID:    "ApprovePlan",
+		Gate: &GateDetail{
+			GateID: "g1",
+			Mode:   "freeform",
+			Status: []GateStatusToken{
+				{Key: "milestones", Value: "5"},
+				{Key: "coverage_gaps", Value: "0"},
+			},
+		},
+	}
+	entry := buildLogEntry(ev)
+	if len(entry.GateStatus) != 2 || entry.GateStatus[0].Key != "milestones" || entry.GateStatus[1].Value != "0" {
+		t.Fatalf("GateStatus = %+v, want the two ordered tokens", entry.GateStatus)
+	}
+	ev.Gate.Status[0].Value = "mutated"
+	if entry.GateStatus[0].Value != "5" {
+		t.Errorf("GateStatus aliased the source slice: %+v", entry.GateStatus)
+	}
+
+	data, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	want := `"gate_status":[{"key":"milestones","value":"5"},{"key":"coverage_gaps","value":"0"}]`
+	if !strings.Contains(string(data), want) {
+		t.Errorf("serialized entry missing/incorrect gate_status: %s", data)
+	}
+	var decoded jsonlLogEntry
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(decoded.GateStatus) != 2 || decoded.GateStatus[1].Key != "coverage_gaps" {
+		t.Errorf("round-trip GateStatus = %+v", decoded.GateStatus)
+	}
+}

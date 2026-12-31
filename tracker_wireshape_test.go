@@ -29,7 +29,7 @@ func TestStreamEvent_WireEnvelopeStable(t *testing.T) {
 		"context_snapshot", "context_updates", "edge_condition", "edge_from",
 		"edge_priority", "edge_to", "estimated", "gate_actor", "gate_answer_command", "gate_choices",
 		"gate_default", "gate_fingerprint", "gate_label", "gate_mode", "gate_node", "gate_options", "gate_outcome",
-		"gate_attachments",
+		"gate_attachments", "gate_status",
 		"gate_prompt", "gate_questions", "gate_resolution", "gate_response", "gate_scope_path", "gate_timed_out", "gate_waiting", "marker_error",
 		"marker_pattern", "marker_tail", "outcome_status", "override_actor",
 		"override_gate", "override_label", "override_subgraph_path",
