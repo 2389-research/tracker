@@ -33,9 +33,6 @@ relay their human gates, without a TTY.
   authoring (`.dip` workflows to grade A).
 
 ### 1 · Trust & verification — *milestone*
-- **#655** — converge the built-in `build_product` with the tracker-runner
-  fork; the tracker side is done (v0.74.0–v0.75.0), the runner switch is
-  runner-side.
 - **#624 / #625** — adopt adversarial review (typed verdicts, deterministic
   false-positive gate) in `build_product`'s review loop.
 - **#490 / #353** — verification costs about as much as implementation;
