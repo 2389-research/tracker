@@ -18,7 +18,7 @@ The open GitHub milestones, which are the source of truth for what's in
 flight. Issues without a milestone that belong to a workstream are listed
 with it.
 
-### Agent-driven Tracker — *next up: sub-project 2 of the competitive-analysis plan*
+### Agent-driven Tracker — *2b next*
 Let an agent (Claude Code first) install Tracker, run workflows for you and
 relay their human gates, without a TTY.
 - **2a — pause at a human gate**: ✅ shipped (v0.83.0, #732). A non-TTY run
@@ -40,9 +40,9 @@ relay their human gates, without a TTY.
   false-positive gate) in `build_product`'s review loop.
 - **#490 / #353** — verification costs about as much as implementation;
   one reviewer burned 32% of a run. Dedup and cap the review fan-out.
-- **#627** — Meta Muse models: priced and reachable.
-- **#280 / #281** — `writable_paths` follow-ups: file-scoped Bash
-  enforcement; per-OS enforcement on macOS / FreeBSD.
+- **#281** — `writable_paths` per-OS enforcement on macOS (Sandbox) /
+  FreeBSD (Capsicum). (#280 — the file-scoped glob + bash refusal — shipped
+  on main since v0.83.0.)
 
 ### Parallel-first resilience — *milestone (promoted v0.74.0)*
 First-class parallel milestones, so branches retry and resume independently.
@@ -52,25 +52,33 @@ First-class parallel milestones, so branches retry and resume independently.
 
 ### Transport boundary — *milestone*
 - **#634** — human-gate artifacts as named attachments, gate status tokens,
-  structured gate payloads.
+  structured gate payloads. Structured gate options shipped in #631, named
+  attachments on main since v0.83.0 (#788) and the build_product wiring
+  (#789); the remaining child is #790 (structured gate status block).
+- **#801–#804** — follow-ups from the 2026-12-31 website/docs audit (built-in
+  gates' `other` edges after #721, ShowPlan over-cap guard, root-doc refresh,
+  capture param manifest).
 
 ### 2 · `.dip` language & engine expressiveness — *milestone*
 - **#641** — a workflow-level progress narrator.
 
 ### 3 · Library, CLI & refactor quality — *milestone*
-- **#463** — the run-flag surface (~36 flags) needs presets or progressive
-  disclosure.
-- **#450** — the root package mixes the public API with assembly helpers.
 - **#395** — collapse near-identical duplication.
 - **#672** — port `agent/exec` and the handler backends to Windows.
+  (#463 run-flag presets and #450 root-package seams shipped on main since
+  v0.83.0.)
 
 ### 4 · Product & 1.0 readiness — *milestone*
 - **#465 / #589** — the first scored SWE-bench Verified run, published.
-- **#460 / #583 / #585 / #586** — naming and discoverability: qualify or
-  rename, own a domain.
-- **#458 / #459 / #581** — show the TUI; lead with the trust story; a /trust
-  page.
-- **#461 / #464** — the Dippin adoption path; relocate the research tooling.
+- **#460 / #583 / #586** — naming and discoverability. (#585 candidate recon
+  shipped on main since v0.83.0.)
+- **#459** — positioning: lead with the trust story (budget caps,
+  tamper-evident audit log, `diagnose`, sandbox). (#458 TUI GIF and #581
+  /trust page shipped on main since v0.83.0.)
+- **#461 / #464** — the Dippin adoption path; relocate or reframe the
+  research tooling.
+- **#771** — release workflow: rotate `HOMEBREW_TAP_TOKEN` (v0.83.0 Homebrew
+  formula not pushed; blocked on a person).
 
 ---
 
@@ -95,6 +103,19 @@ After the agent-driven work (Now), from the 2026-10 competitive analysis:
 ## Recently shipped
 
 Workstreams that were in the Now tier until their milestones closed.
+
+### On main since v0.83.0 (unreleased)
+Merged after the v0.83.0 tag, waiting for the next release: gate attachments
+(`GateDetail.Attachments`, `attachments_key` / `gate_attachments`, #788) and
+the `build_product` ApprovePlan wiring (#789); gate status blocks (#790);
+`--profile interactive|overnight|ci` presets (#463); the `writable_paths`
+glob + bash refusal unless the glob ends in `**` (#280); a run-start + doctor
+warning when a dollar ceiling meets an unpriced model (#627) and the
+pin-collector coverage for branch overrides + `llm_fallbacks` (#785); the
+`openai-compat` Meta Muse gaps (#793); the root-package helper refactor
+(#450); the `/trust` page (#581), the README/hero TUI GIF (#458), the naming
+recon memo (#585) and the v0.83.0 website + architecture docs audit (#799,
+#800); every configured `deterministic_restart_limit` validated (#775).
 
 ### Pause at a human gate — ✅ shipped (v0.83.0; #732, #749, #753, #754)
 Sub-project 2a of the competitive-analysis plan (2b, the Claude Code skill,

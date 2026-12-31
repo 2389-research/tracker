@@ -182,37 +182,51 @@ Every handler returns an `Outcome` ([`pipeline/handler.go`](pipeline/handler.go)
 
 ```go
 type Outcome struct {
-    Status             string            // "success", "fail", "retry", or a custom status
+    Status             TerminalStatus    // success | fail | retry | paused_gate | paused_billing | validation_overridden
     ContextUpdates     map[string]string // merged into PipelineContext
     PreferredLabel     string            // selects an outgoing edge by label
     SuggestedNextNodes []string          // selects an outgoing edge by target ID
+    FreeformReply      bool              // a freeform (or zero-question interview) reply: unmatched routes only to an `other`-labeled edge (#721)
     Stats              *SessionStats     // token + cost + timing (codergen only)
+    FailureReason      string            // short cause attached to stage_failed (#642)
+    ChildUsage         *UsageSummary     // child-run usage folded into the parent trace
+    Tool               ToolDetail        // tool-handler observations (grouped, #454)
+    MissingStatus      *AutoStatusDetail // auto_status node that produced no STATUS line (#346)
+    OverrideActor      Actor             // interviewer classification for override edges
+    ChildOverride      []OverrideDetail  // overrides propagated up from a child run
 }
 ```
 
 `Status` drives retry and strict-failure edge logic. `ContextUpdates` get
 merged (and marked dirty so they enter the node-scoped namespace).
 `PreferredLabel` and `SuggestedNextNodes` are the two ways a handler can
-influence edge selection without using `when` conditions. The edge
-selector's priority order is condition > label > suggested IDs > weight >
-lexical ([`pipeline/engine_edges.go`](pipeline/engine_edges.go)).
+influence edge selection without using `when` conditions. The edge selector's
+priority order is condition > label > suggested IDs > `else` > weight >
+lexical, plus the failure cascade (`fail` edge → bounded retry →
+`fallback_target` → `defaults.on_failure` → halt) and the freeform `other`
+route ([`pipeline/engine_edges.go`](pipeline/engine_edges.go),
+[`docs/architecture/engine.md`](docs/architecture/engine.md)).
 
 ### PipelineContext
 
 The shared key-value store every handler reads from and writes to during a
-run. Defined in [`pipeline/context.go`](pipeline/context.go). Four conceptual
-namespaces:
+run. Defined in [`pipeline/context.go`](pipeline/context.go). The namespaces:
 
 - **Bare keys** (`outcome`, `last_response`, `tool_stdout`, …) — last-writer-wins
   globals, referenced as `${ctx.<key>}` in prompts and conditions.
-- **`graph.*`** — workflow-level attrs (including `graph.goal` and
-  declared workflow params).
+- **`graph.*`** — workflow-level attrs (including `graph.goal`).
 - **`params.*`** — declared workflow params overridable at invocation time
   (`tracker run ... --param key=value`).
+- **`inputs.*`** — the workflow's declared input signature (`inputs` block):
+  validated and bound at run start, untrusted by construction and blocked from
+  tool-command interpolation (#553; `${inputs.<name>}`).
 - **`node.<id>.<key>`** — per-node scoped aliases. After each node finishes,
   the engine calls `ScopeToNode(nodeID)` which copies keys the node
   dirtied into this namespace, letting downstream nodes reference a
   specific upstream node's output without relying on "latest writer".
+- **Handler-owned namespaces** — `response.<nodeID>`, `parallel.results`,
+  `stack.*`, `summary.*`, `steer.*` (namespaced manager_loop steer values,
+  #177), `fan_in.*`, and the per-branch key `branch_id`.
 - **`internal.*`** — engine bookkeeping (artifact directory, retry state);
   not visible to prompts.
 
@@ -229,10 +243,20 @@ NDJSON observers:
 - `pipeline.PipelineEvent` — pipeline-level lifecycle (`pipeline_started`,
   `stage_started`, `stage_completed`, `stage_failed`, `stage_retrying`,
   `decision_edge`, `decision_condition`, `decision_outcome`,
-  `decision_restart`, `cost_updated`, `budget_exceeded`,
-  `checkpoint_saved`, `parallel_started`, `parallel_completed`,
-  `manager_cycle_tick`, `loop_restart`, `restart_budget_reset`, `warning`,
-  `edge_tiebreaker`). Defined in [`pipeline/events.go`](pipeline/events.go).
+  `decision_restart`, `conditional_fallthrough`, `edge_tiebreaker`,
+  `cost_updated`, `budget_exceeded`, `billing_paused`,
+  `node_cost_limit_exceeded`, `node_no_progress_detected`,
+  `checkpoint_saved`, `checkpoint_failed`, `parallel_started`,
+  `parallel_completed`, `manager_cycle_tick`, `loop_restart`,
+  `restart_budget_reset`, `fallback_latched`, `resume_rewound`,
+  `validation_overridden`, `bundle_mismatch_forced`, `work_preserve_failed`,
+  `gate_opened`, `gate_resolved`, `gate_paused`, `jail_degraded`,
+  `backend_resolved`, `auto_status_missing`, `tool_marker_missing`,
+  `tool_route_missing`, `tool_output_truncated`, `tool_timeout`,
+  `warning`, `pipeline_completed`, `pipeline_failed`). Defined in
+  [`pipeline/events.go`](pipeline/events.go) — the payload fields (gate
+  attachments/status, dispositions, decisions, diagnostics) are tabulated in
+  [`docs/architecture/engine.md`](docs/architecture/engine.md).
 - `agent.Event` — session-level streaming events from agent handlers
   (text deltas, tool calls, tool results, turn boundaries, usage). Defined
   in [`agent/events.go`](agent/events.go).

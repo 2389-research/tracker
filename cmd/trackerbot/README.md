@@ -73,7 +73,7 @@ All four gate modes work in-thread:
 | `TRACKERBOT_WORKDIR` | where `run <name>` finds local `.dip` files | `.` |
 | `TRACKERBOT_RUNS` | base dir for isolated per-run workdirs | `$TMPDIR/trackerbot-runs` |
 | `TRACKERBOT_MAX_CONCURRENT` | concurrent run cap | `8` |
-| `TRACKERBOT_MODEL` | model for natural-language intent | `claude-haiku-4-5-20251001` |
+| `TRACKERBOT_MODEL` | model for natural-language intent | `claude-haiku-4-5` |
 | `TRACKERBOT_BACKEND` | agent backend (`native`/`claude-code`/`acp`) | `native` |
 | `TRACKERBOT_ALLOWED_USERS` | comma-separated Slack user ids allowed to drive the bot; empty = open (logged as a warning) | — |
 | `TRACKERBOT_MAX_COST_CENTS` | fail-closed per-run cost ceiling in cents; `0` disables | `500` ($5) |
