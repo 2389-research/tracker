@@ -56,7 +56,7 @@ too — `run <workflow>`, free-text requests (with a provider key), `retry`,
 | `ANTHROPIC_API_KEY` / etc. | provider keys the workflows use (and natural-language intent) | — |
 | `TRACKERCHAT_WORKDIR` | where `run <name>` finds local `.dip` files | `.` |
 | `TRACKERCHAT_RUNS` | base dir for isolated per-run workdirs | `$TMPDIR/trackerchat-runs` |
-| `TRACKERCHAT_MODEL` | model for natural-language intent | `claude-haiku-4-5-20251001` |
+| `TRACKERCHAT_MODEL` | model for natural-language intent | `claude-haiku-4-5` |
 | `TRACKERCHAT_BACKEND` | agent backend (`native`/`claude-code`/`acp`) | `native` |
 | `TRACKERCHAT_MAX_COST_CENTS` | fail-closed per-run cost ceiling in cents; `0` disables | `500` ($5) |
 | `TRACKERCHAT_KEEP_WORKDIRS` | `1` retains finished-run workdirs (else reaped) | — |

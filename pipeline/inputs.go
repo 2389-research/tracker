@@ -90,7 +90,7 @@ const (
 	ErrEnum            InputErrorKind = "enum"
 	ErrFile            InputErrorKind = "file" // a file input could not be read or staged
 	ErrUnknownKind     InputErrorKind = "unknown_kind"
-	ErrUnsupportedKind InputErrorKind = "unsupported_kind" // declared but not yet handled (e.g. secret)
+	ErrUnsupportedKind InputErrorKind = "unsupported_kind" // declared with a kind this tracker does not accept (reserved for future kinds)
 	ErrUnknownInput    InputErrorKind = "unknown_input"
 )
 

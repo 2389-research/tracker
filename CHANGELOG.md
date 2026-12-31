@@ -114,6 +114,18 @@ interleaved with harness internals.
 
 ### Changed
 
+- **Root docs refreshed against current main (ROADMAP.md, ARCHITECTURE.md,
+  CLAUDE.md, trackerbot/chat READMEs).** ROADMAP.md's Now tier drops the
+  shipped items (#627, #280, #458, #581, #585, #463, #450, #638, #714) and
+  gains an "On main since v0.83.0 (unreleased)" block plus the open audit
+  follow-ups (#801–#804, #771); ARCHITECTURE.md's Outcome sketch, edge
+  priority (else/other/fallback), event list and context namespaces match
+  `pipeline/`; CLAUDE.md records the autopilot default-model table, the
+  deterministic restart fail-fast, the #627 unpriced-model warning, the pause
+  `CheckpointDir` constraint, `--profile` and gate attachments/status;
+  trackerbot/trackerchat READMEs name the real default model
+  (`claude-haiku-4-5`); the `pipeline/inputs.go` `ErrUnsupportedKind` comment
+  is corrected.
 - **`build_product` ApprovePlan gate carries its plan documents as named gate attachments (#789).** `ShowPlan` now prints `{"gate_attachments": [{"name", "content"}, …]}` on stdout — the six `.ai/decisions/` documents (`milestones.md`, `requirement-coverage.md`, `spec-ambiguities.md`, `behavioral-contracts.md`, `spec-quality.md`, `spec-forge-log.md`) built with `jq --rawfile` (jq ≥ 1.6 is required in the tool sandbox) — and declares `writes: gate_attachments`. A missing file becomes a short "(not found)" content, so a missing artifact never fails the gate. `ApprovePlan` keeps its authored review prompt, declares `reads: gate_attachments`, and no longer interpolates `${ctx.tool_stdout}`, so the responder sees the `===== <name> =====` sections from the #788 handler with nothing duplicated. `ShowPlan`'s output cap rises to 2 MB for the JSON-escaped payload.
 
 - **Documentation audit against 0.83.0 / current `main`.** Corrected stale and
