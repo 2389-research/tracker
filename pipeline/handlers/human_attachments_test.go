@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/2389-research/tracker/pipeline"
 )
@@ -276,5 +277,59 @@ func TestGateAttachments_NameIsTrimmedSanitizedAndBounded(t *testing.T) {
 	got = gateAttachments(g.Nodes["gate"], ctxWithAttachments(raw))
 	if len(got) != 1 || len(got[0].Name) != maxAttachmentNameBytes {
 		t.Errorf("Name length = %d, want %d", len(got[0].Name), maxAttachmentNameBytes)
+	}
+}
+
+// TestGateAttachments_TruncationKeepsValidUTF8: an over-cap content or name
+// made of multi-byte runes truncates on a rune boundary and stays valid UTF-8.
+func TestGateAttachments_TruncationKeepsValidUTF8(t *testing.T) {
+	g := freeformGate(nil)
+	content := strings.Repeat("é", pipeline.GateMaxAttachmentBytes/2+10) // 2 bytes each, over the cap
+	rawBytes, _ := json.Marshal([]map[string]string{{"name": "doc", "content": content}})
+	got := gateAttachments(g.Nodes["gate"], ctxWithAttachments(string(rawBytes)))
+	if len(got) != 1 {
+		t.Fatalf("got %d attachments, want 1", len(got))
+	}
+	if len(got[0].Content) > pipeline.GateMaxAttachmentBytes {
+		t.Errorf("content length %d > cap %d", len(got[0].Content), pipeline.GateMaxAttachmentBytes)
+	}
+	if !utf8.ValidString(got[0].Content) {
+		t.Error("truncated content is not valid UTF-8")
+	}
+	if !got[0].Truncated {
+		t.Error("Truncated = false, want true")
+	}
+
+	name := strings.Repeat("é", maxAttachmentNameBytes) // 2 bytes each: 512 bytes of 256-rune name
+	raw := fmt.Sprintf(`[{"name":%q,"content":"x"}]`, name)
+	got = gateAttachments(g.Nodes["gate"], ctxWithAttachments(raw))
+	if len(got) != 1 || len(got[0].Name) > maxAttachmentNameBytes || !utf8.ValidString(got[0].Name) {
+		t.Errorf("name = %q (len %d), want <= %d bytes, valid UTF-8", got[0].Name, len(got[0].Name), maxAttachmentNameBytes)
+	}
+}
+
+// TestGateAttachments_MapNullAndMalformed: a null map value is skipped like a
+// non-string one, and a malformed map document yields no attachments at all.
+func TestGateAttachments_MapNullAndMalformed(t *testing.T) {
+	g := freeformGate(nil)
+	got := gateAttachments(g.Nodes["gate"], ctxWithAttachments(`{"a":null,"b":"B"}`))
+	if len(got) != 1 || got[0].Name != "b" {
+		t.Errorf("null value: got %+v, want only b", got)
+	}
+	for _, raw := range []string{`{"a":"A"`, `{"a":"A"} garbage`, `{"a":"A",`} {
+		if got := gateAttachments(g.Nodes["gate"], ctxWithAttachments(raw)); len(got) != 0 {
+			t.Errorf("malformed map %q: got %+v, want none", raw, got)
+		}
+	}
+}
+
+// TestGateAttachments_NameDropsUnicodeLineSeparators: NEL, U+2028 and U+2029 in
+// a name are dropped like C0 controls so a name cannot break the section header.
+func TestGateAttachments_NameDropsUnicodeLineSeparators(t *testing.T) {
+	g := freeformGate(nil)
+	raw := fmt.Sprintf(`[{"name":%q,"content":"x"}]`, "a\u2028b\u2029c\u0085d")
+	got := gateAttachments(g.Nodes["gate"], ctxWithAttachments(raw))
+	if len(got) != 1 || got[0].Name != "abcd" {
+		t.Errorf("name = %q, want abcd", got[0].Name)
 	}
 }

@@ -289,11 +289,13 @@ context value is JSON in either shape:
 ```
 
 The array form uses the entry order; the object form uses the JSON document's
-key order. A malformed entry (not an object in the array form, a non-string
-value in the map form, an empty name) is skipped without disturbing the rest.
-An absent, blank or unparseable key yields no attachments and changes nothing.
-Names are trimmed, control runes dropped (a name must not forge a section
-header), and capped at 256 bytes.
+key order. A malformed entry (not an object in the array form, a non-string or
+`null` value in the map form, an empty name) is skipped without disturbing the
+rest. An absent, blank or unparseable key yields no attachments and changes
+nothing; a malformed map document (missing `}` or trailing data) yields none
+either, like an unparseable array. Names are trimmed, control runes dropped (C0,
+DEL, NEL, U+2028/U+2029 — a name must not forge a section header), and capped
+at 256 bytes on a rune boundary.
 
 **Bounds.** Each attachment's `content` is capped at 256 KiB
 (`pipeline.GateMaxAttachmentBytes`); the total across all attachments is capped
@@ -304,8 +306,13 @@ their name with an empty content and `truncated: true`.
 
 **Prompt rendering.** `resolveHumanPrompt` appends, in attachment order, a
 blank line plus `===== <name> =====` and the content for each attachment — so
-the TUI modal, console and webhook responders all see the documents. With no
-attachments the prompt is byte-identical to the authored one.
+the TUI modal, console and webhook responders see the documents as prose, and
+`gate_attachments` carries them structurally. (Interview mode passes its parsed
+questions to the interviewer instead, so a `mode: interview` gate's attachments
+appear on `gate_opened` / `gate_attachments` but not in its question UI.) With
+no attachments the prompt is byte-identical to the authored one. Content is
+untrusted text: a `===== … =====` line inside a document is not escaped in the
+rendered prompt, so a consumer that needs structure reads `gate_attachments`.
 
 **Payload.** `gate_opened` carries the attachments as `GateDetail.Attachments`
 (`attachments` on the event); the `activity.jsonl` gate entry carries

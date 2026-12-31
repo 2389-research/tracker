@@ -4,6 +4,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"io"
 	"strings"
 	"unicode/utf8"
 
@@ -90,13 +91,28 @@ func parseAttachmentMap(raw string) []pipeline.GateAttachment {
 	for dec.More() {
 		att, ok := decodeMapEntry(dec)
 		if !ok {
-			break
+			return nil
 		}
 		if att.Name != "" {
 			out = append(out, att)
 		}
 	}
+	// A map whose stream is malformed (a trailing `}` missing, or garbage after
+	// it) yields no attachments at all, like an unparseable array does.
+	if !mapStreamClosed(dec) {
+		return nil
+	}
 	return out
+}
+
+// mapStreamClosed reports whether dec sits on a clean closing '}' with nothing
+// after it.
+func mapStreamClosed(dec *json.Decoder) bool {
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return false
+	}
+	_, err := dec.Token()
+	return err == io.EOF
 }
 
 // decodeMapEntry reads one name -> content pair off dec. Reports ok=false when
@@ -115,6 +131,9 @@ func decodeMapEntry(dec *json.Decoder) (pipeline.GateAttachment, bool) {
 	var value json.RawMessage
 	if err := dec.Decode(&value); err != nil {
 		return pipeline.GateAttachment{}, false
+	}
+	if strings.TrimSpace(string(value)) == "null" {
+		return pipeline.GateAttachment{}, true
 	}
 	var content string
 	if err := json.Unmarshal(value, &content); err != nil {
@@ -139,7 +158,9 @@ func newAttachment(name, content string) (pipeline.GateAttachment, bool) {
 // its length at maxAttachmentNameBytes without splitting a rune.
 func sanitizeAttachmentName(name string) string {
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		// C0 controls, DEL, NEL and the Unicode line/paragraph separators: a
+		// name must not break the rendered section header.
+		if r < 0x20 || r == 0x7f || r == 0x85 || r == 0x2028 || r == 0x2029 {
 			return -1
 		}
 		return r
