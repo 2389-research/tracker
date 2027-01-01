@@ -20,7 +20,6 @@ func (e *Engine) emitNodeDiagnostics(s *runState, currentNodeID string, outcome 
 		e.emit(PipelineEvent{
 			Type:       EventToolOutputTruncated,
 			Timestamp:  time.Now(),
-			RunID:      s.runID,
 			NodeID:     currentNodeID,
 			Message:    fmt.Sprintf("tool node %q: %s truncated — captured last %d bytes, dropped %d bytes from head (limit %d)", currentNodeID, td.Stream, td.CapturedBytes, td.DroppedBytes, td.Limit),
 			Truncation: td,
@@ -33,7 +32,6 @@ func (e *Engine) emitNodeDiagnostics(s *runState, currentNodeID string, outcome 
 		e.emit(PipelineEvent{
 			Type:        EventToolTimeout,
 			Timestamp:   time.Now(),
-			RunID:       s.runID,
 			NodeID:      currentNodeID,
 			Message:     fmt.Sprintf("tool node %q: command timed out after %v and was killed — captured %d bytes of output before the kill; the node fails (routable via `when ctx.outcome = fail` / fallback_target)", currentNodeID, td.Timeout, td.CapturedBytes),
 			ToolTimeout: td,
@@ -46,7 +44,6 @@ func (e *Engine) emitNodeDiagnostics(s *runState, currentNodeID string, outcome 
 		e.emit(PipelineEvent{
 			Type:      EventToolMarkerMissing,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    currentNodeID,
 			Message:   missingMarkerMessage(currentNodeID, outcome.Tool.MissingMarker),
 			Marker:    outcome.Tool.MissingMarker,
@@ -58,7 +55,6 @@ func (e *Engine) emitNodeDiagnostics(s *runState, currentNodeID string, outcome 
 		e.emit(PipelineEvent{
 			Type:      EventToolRouteMissing,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    currentNodeID,
 			Message: fmt.Sprintf("tool node %q: route_required is set but no _TRACKER_ROUTE= sentinel line was emitted to stdout — failing node to avoid silent fallback",
 				currentNodeID),
@@ -72,7 +68,6 @@ func (e *Engine) emitNodeDiagnostics(s *runState, currentNodeID string, outcome 
 		e.emit(PipelineEvent{
 			Type:       EventAutoStatusMissing,
 			Timestamp:  time.Now(),
-			RunID:      s.runID,
 			NodeID:     currentNodeID,
 			Message:    missingStatusMessage(currentNodeID, outcome.MissingStatus),
 			AutoStatus: outcome.MissingStatus,
@@ -89,7 +84,6 @@ func (e *Engine) emitFallbackLatched(s *runState, nodeID, fallback, nodeKind str
 	e.emit(PipelineEvent{
 		Type:      EventFallbackLatched,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    nodeID,
 		NodeKind:  nodeKind,
 		Message:   fallbackLatchedMessage(nodeID, fallback),

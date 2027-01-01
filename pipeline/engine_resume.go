@@ -143,7 +143,6 @@ func (e *Engine) resumeEntryNode(s *runState) string {
 		e.emit(PipelineEvent{
 			Type:      EventWarning,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    plan.halted,
 			Message: fmt.Sprintf("resume: run halted at %q (reached from failed node %q) but not rewinding: %s — resuming at %q; use --from to override",
 				plan.halted, origin.Node, plan.refusal, plan.halted),
@@ -226,7 +225,6 @@ func (e *Engine) rewindTo(s *runState, halted, target, reason string, origin *Fa
 	e.emit(PipelineEvent{
 		Type:      EventResumeRewound,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    target,
 		Message:   fmt.Sprintf("resume: rewinding to %q (%s); %d node(s) un-completed", target, reason, len(cleared)),
 		Decision:  detail,

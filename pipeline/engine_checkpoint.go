@@ -71,7 +71,6 @@ func (e *Engine) saveCheckpoint(cp *Checkpoint, pctx *PipelineContext, runID str
 		e.emit(PipelineEvent{
 			Type:      EventCheckpointFailed,
 			Timestamp: time.Now(),
-			RunID:     runID,
 			Message:   fmt.Sprintf("checkpoint save error: %v", err),
 			Err:       err,
 		})
@@ -89,7 +88,6 @@ func (e *Engine) saveCheckpoint(cp *Checkpoint, pctx *PipelineContext, runID str
 	e.emit(PipelineEvent{
 		Type:      EventCheckpointSaved,
 		Timestamp: time.Now(),
-		RunID:     runID,
 		Message:   "checkpoint saved",
 	})
 }

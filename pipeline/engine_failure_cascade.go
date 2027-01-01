@@ -122,7 +122,6 @@ func (e *Engine) terminalFailureHalt(s *runState, nodeID string, traceEntry *Tra
 	e.emit(PipelineEvent{
 		Type:      EventStageFailed,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    nodeID,
 		Message:   haltMsg,
 		Err:       failureReasonErr(s),

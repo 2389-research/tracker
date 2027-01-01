@@ -32,7 +32,6 @@ func (e *Engine) applyChildOverrides(s *runState, currentNodeID string, override
 		e.emit(PipelineEvent{
 			Type:      EventValidationOverridden,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    currentNodeID,
 			Message:   fmt.Sprintf("validation override propagated from subgraph child via %q", currentNodeID),
 			Override:  &d,

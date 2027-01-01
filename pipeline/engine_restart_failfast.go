@@ -299,7 +299,6 @@ func (e *Engine) handleLoopRestart(s *runState, nextTo string, traceEntry *Trace
 	e.emit(PipelineEvent{
 		Type:      EventLoopRestart,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    restartTarget,
 		Message:   fmt.Sprintf("loop detected, restarting from %q (restart %d/%d)", restartTarget, targetRestarts, maxRestarts),
 	})
@@ -313,7 +312,6 @@ func (e *Engine) handleLoopRestart(s *runState, nextTo string, traceEntry *Trace
 	e.emit(PipelineEvent{
 		Type:      EventDecisionRestart,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    restartTarget,
 		Message:   fmt.Sprintf("restart %d: clearing %d nodes from %q", targetRestarts, len(clearedNodes), restartTarget),
 		Decision: &DecisionDetail{
