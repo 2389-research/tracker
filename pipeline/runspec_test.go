@@ -67,6 +67,108 @@ func TestWriteSpecArtifactsStoresSourceAndIR(t *testing.T) {
 	}
 }
 
+// TestWriteSpecArtifactsPersistsRedactedParams pins the on-disk params record
+// (#804): the redacted values land in workflow.params.json so a manifest can be
+// re-assembled from the run dir alone, and a secret-named param is withheld on
+// disk, not only in the returned manifest.
+func TestWriteSpecArtifactsPersistsRedactedParams(t *testing.T) {
+	runDir := filepath.Join(t.TempDir(), "run-params")
+
+	manifest, err := WriteSpecArtifacts(runDir, SpecArtifacts{
+		Source: "workflow X\n",
+		Params: map[string]string{
+			"model":   "claude-haiku-4-5",
+			"api_key": "sk-live-abc123",
+		},
+	})
+	if err != nil {
+		t.Fatalf("WriteSpecArtifacts: %v", err)
+	}
+
+	path := filepath.Join(runDir, SpecParamsFile)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("params file not written: %v", err)
+	}
+	if got := info.Mode().Perm(); got != specFileMode {
+		t.Errorf("%s mode = %#o, want %#o", SpecParamsFile, got, specFileMode)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read params file: %v", err)
+	}
+	if strings.Contains(string(data), "sk-live-abc123") {
+		t.Errorf("params file persists the secret verbatim: %s", data)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("params file is not valid JSON: %v", err)
+	}
+	if got["model"] != "claude-haiku-4-5" {
+		t.Errorf("model = %q, want the passed value", got["model"])
+	}
+	if got["api_key"] != redactedParamValue {
+		t.Errorf("api_key = %q, want %q", got["api_key"], redactedParamValue)
+	}
+	if manifest.Params["api_key"] != redactedParamValue {
+		t.Errorf("manifest Params[api_key] = %q, want %q", manifest.Params["api_key"], redactedParamValue)
+	}
+}
+
+// TestWriteSpecArtifactsWritesNoParamsFileWhenEmpty pins the no-empty-file rule:
+// a run with no --param values gets no params artifact, so its presence means
+// params were passed.
+func TestWriteSpecArtifactsWritesNoParamsFileWhenEmpty(t *testing.T) {
+	for name, params := range map[string]map[string]string{
+		"nil":   nil,
+		"empty": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runDir := filepath.Join(t.TempDir(), "run-empty")
+			if _, err := WriteSpecArtifacts(runDir, SpecArtifacts{
+				Source: "workflow X\n",
+				Params: params,
+			}); err != nil {
+				t.Fatalf("WriteSpecArtifacts: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(runDir, SpecParamsFile)); !os.IsNotExist(err) {
+				t.Errorf("%s exists for %s params (stat err = %v)", SpecParamsFile, name, err)
+			}
+		})
+	}
+}
+
+// TestWriteSpecArtifactsRemovesStaleParams pins the resume case (#804): a run
+// dir that already holds a params record from an earlier capture is re-captured
+// with no params — the stale file must go, so the manifest does not report
+// params the resumed run did not use.
+func TestWriteSpecArtifactsRemovesStaleParams(t *testing.T) {
+	runDir := filepath.Join(t.TempDir(), "run-resume")
+	writeLog(t, runDir,
+		`{"ts":"2026-01-01T00:00:01.000Z","source":"pipeline","type":"pipeline_completed","terminal_status":"success"}`,
+	)
+	if _, err := WriteSpecArtifacts(runDir, SpecArtifacts{
+		Source: "workflow X\n",
+		Params: map[string]string{"model": "custom"},
+	}); err != nil {
+		t.Fatalf("first WriteSpecArtifacts: %v", err)
+	}
+	if _, err := WriteSpecArtifacts(runDir, SpecArtifacts{Source: "workflow X\n"}); err != nil {
+		t.Fatalf("second WriteSpecArtifacts: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runDir, SpecParamsFile)); !os.IsNotExist(err) {
+		t.Errorf("%s survived an empty-params capture (stat err = %v)", SpecParamsFile, err)
+	}
+	m, err := AssembleRunManifest(runDir, "run-resume")
+	if err != nil {
+		t.Fatalf("AssembleRunManifest: %v", err)
+	}
+	if len(m.Spec.Params) != 0 {
+		t.Errorf("spec.params = %v after an empty-params capture, want none", m.Spec.Params)
+	}
+}
+
 func TestWriteSpecArtifactsContentAddressesInputs(t *testing.T) {
 	runDir := filepath.Join(t.TempDir(), "run2")
 	body := []byte("# Sprint 001\nStand up the skeleton.\n")
