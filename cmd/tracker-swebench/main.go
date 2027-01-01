@@ -329,11 +329,11 @@ func processInstance(ctx context.Context, idx, total int, inst Instance, d *runD
 	if writeErr := d.rw.WritePrediction(inst.InstanceID, patch); writeErr != nil {
 		log.Printf("[%s] write prediction: %v", inst.InstanceID, writeErr)
 		stats.addError(runErrorHarness)
-		writeInstanceRunLog(d.logsDir, inst, elapsed, summary, patch, runErr, writeErr)
+		writeInstanceRunLog(d.logsDir, inst, elapsed, summary, runErr, writeErr)
 		return
 	}
 
-	writeInstanceRunLog(d.logsDir, inst, elapsed, summary, patch, runErr, nil)
+	writeInstanceRunLog(d.logsDir, inst, elapsed, summary, runErr, nil)
 	writeArtifacts(d.logsDir, inst, transcript, patch, summary)
 	updateStats(stats, summary, patch, runErr)
 
@@ -376,23 +376,6 @@ func writePromptFile(dir string, inst Instance) (string, error) {
 	}
 	promptFile.Close()
 	return promptFile.Name(), nil
-}
-
-// writeInstanceLog writes the per-instance summary log. predErr, when non-nil,
-// records a prediction-write failure in the log body.
-func writeInstanceRunLog(logsDir string, inst Instance, elapsed time.Duration, summary agentsummary.Summary, patch string, runErr, predErr error) {
-	logContent := fmt.Sprintf("instance_id: %s\nelapsed: %s\nturns: %d\ninput_tokens: %d\noutput_tokens: %d\npatch_lines: %d\n",
-		inst.InstanceID, elapsed, summary.Turns, summary.InputTokens, summary.OutputTokens, patchLineCount(patch))
-	if predErr != nil {
-		logContent += fmt.Sprintf("write_prediction_error: %v\n", predErr)
-	}
-	if runErr != nil {
-		logContent += fmt.Sprintf("error: %v\n", runErr)
-	}
-	logPath := filepath.Join(logsDir, inst.InstanceID+".log")
-	if err := os.WriteFile(logPath, []byte(logContent), 0o644); err != nil {
-		log.Printf("[%s] write log: %v", inst.InstanceID, err)
-	}
 }
 
 // writeArtifacts writes the agent transcript and, for empty patches, the

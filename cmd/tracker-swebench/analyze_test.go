@@ -16,10 +16,11 @@ import (
 // writeInstanceLog writes a minimal <id>.log in the format the harness emits.
 func writeInstanceLog(t *testing.T, dir, id string, turns int, elapsed string, inTok, outTok int64, errMsg string) {
 	t.Helper()
-	content := fmt.Sprintf("instance_id: %s\nelapsed: %s\nturns: %d\ninput_tokens: %d\noutput_tokens: %d\npatch_lines: 0\n",
-		id, elapsed, turns, inTok, outTok)
+	content := fmt.Sprintf("%s: %s\n%s: %s\n%s: %d\n%s: %d\n%s: %d\n",
+		logKeyInstanceID, id, logKeyElapsed, elapsed, logKeyTurns, turns,
+		logKeyInputTokens, inTok, logKeyOutputTokens, outTok)
 	if errMsg != "" {
-		content += "error: " + errMsg + "\n"
+		content += logKeyError + ": " + errMsg + "\n"
 	}
 	path := filepath.Join(dir, id+".log")
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

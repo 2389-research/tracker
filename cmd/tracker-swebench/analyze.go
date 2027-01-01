@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // AnalyzeReport is the structured JSON output of `tracker-swebench analyze`.
@@ -67,25 +66,17 @@ type RepoBreakdown struct {
 
 // EmptyPatchSection contains the top-10 empty-patch rankings. If no
 // `<id>.empty-patch.json` files were found, Instances is empty and Notes
-// explains the degraded mode.
-type EmptyPatchSection struct {
-	DiagnosticsAvailable bool              `json:"diagnostics_available"`
-	Notes                string            `json:"notes,omitempty"`
-	TotalEmpty           int               `json:"total_empty"`
-	DiagnosticsFound     int               `json:"diagnostics_found"`
-	Instances            []EmptyPatchEntry `json:"instances"`
-}
-
-// EmptyPatchEntry is one empty-patch row. FinalMessage is capped at ~200 chars
-// for the human-readable table; the corresponding diagnostic written to disk
-// may also contain a truncated message (WriteEmptyPatchDiagnostic trims
+// explains the degraded mode. Rows reuse EmptyPatchDiagnostic so the report
+// and the on-disk sidecar cannot drift apart. FinalMessage is capped at ~200
+// chars for the human-readable table; the corresponding diagnostic written to
+// disk may also contain a truncated message (WriteEmptyPatchDiagnostic trims
 // FinalMessage to 400 runes before persisting).
-type EmptyPatchEntry struct {
-	InstanceID        string   `json:"instance_id"`
-	Turns             int      `json:"turns"`
-	TerminationReason string   `json:"termination_reason"`
-	FinalMessage      string   `json:"final_message"`
-	LastToolCalls     []string `json:"last_tool_calls"`
+type EmptyPatchSection struct {
+	DiagnosticsAvailable bool                   `json:"diagnostics_available"`
+	Notes                string                 `json:"notes,omitempty"`
+	TotalEmpty           int                    `json:"total_empty"`
+	DiagnosticsFound     int                    `json:"diagnostics_found"`
+	Instances            []EmptyPatchDiagnostic `json:"instances"`
 }
 
 // UnresolvedInstance is one row of the "longest unresolved" table. Elapsed
@@ -471,102 +462,6 @@ func readEmptyPatchDiagnostic(path string) (*EmptyPatchDiagnostic, error) {
 	return &d, nil
 }
 
-// parseInstanceLog extracts known `key: value` pairs from a tracker-swebench
-// per-instance log file. The format is fixed-width plain text written by the
-// harness, not structured JSON. Unknown keys are ignored. Errors in one line
-// don't stop the parse — we collect what we can.
-func parseInstanceLog(path string, d *perInstanceData) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	sc := bufio.NewScanner(f)
-	// Error lines may carry a multi-line stderr dump. Give the scanner a
-	// generous buffer so we don't truncate the first line.
-	const maxBuf = 1 * 1024 * 1024
-	sc.Buffer(make([]byte, maxBuf), maxBuf)
-
-	// The "error:" field is intentionally collected across the rest of the
-	// file — harness writes it last and doesn't cap its length. But for
-	// classification we only need the first ~8KB.
-	var errorBuf strings.Builder
-	inErrorSection := false
-
-	for sc.Scan() {
-		line := sc.Text()
-		if inErrorSection {
-			if errorBuf.Len() < classifyErrorScanLimit {
-				errorBuf.WriteString(line)
-				errorBuf.WriteByte('\n')
-			}
-			continue
-		}
-		k, v := splitKV(line)
-		switch k {
-		case "instance_id":
-			if d.InstanceID == "" {
-				d.InstanceID = v
-			}
-		case "turns":
-			if n, err := strconv.Atoi(v); err == nil {
-				d.Turns = n
-			}
-		case "elapsed":
-			d.Elapsed = v
-			d.ElapsedSecs = parseElapsedSecs(v)
-		case "input_tokens":
-			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-				d.InputTokens = n
-			}
-		case "output_tokens":
-			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-				d.OutputTokens = n
-			}
-		case "error":
-			inErrorSection = true
-			errorBuf.WriteString(v)
-			errorBuf.WriteByte('\n')
-		case "write_prediction_error":
-			// Treat write-prediction errors as harness errors too.
-			if errorBuf.Len() == 0 {
-				errorBuf.WriteString(v)
-			}
-			d.ErrorClass = "harness"
-		}
-	}
-	if errorBuf.Len() > 0 {
-		msg := strings.TrimSpace(errorBuf.String())
-		d.ErrorMsg = msg
-		if d.ErrorClass == "" {
-			d.ErrorClass = classNameFor(classifyRunError(fmt.Errorf("%s", msg)))
-		}
-	}
-	return sc.Err()
-}
-
-// splitKV parses a "key: value" line. Returns ("", "") for lines without a
-// colon so the caller can skip them.
-func splitKV(line string) (string, string) {
-	idx := strings.Index(line, ":")
-	if idx < 0 {
-		return "", ""
-	}
-	return strings.TrimSpace(line[:idx]), strings.TrimSpace(line[idx+1:])
-}
-
-// parseElapsedSecs converts a Go-style duration string like "2m3s" or "45s",
-// as the harness writes it with time.Duration.String(), to whole seconds.
-// Returns 0 for unparseable input.
-func parseElapsedSecs(s string) int64 {
-	d, err := time.ParseDuration(strings.TrimSpace(s))
-	if err != nil {
-		return 0
-	}
-	return int64(d / time.Second)
-}
-
 // classNameFor maps the internal runErrorClass enum to a stable string used
 // in the report. Keep these in sync with the handler in results.go.
 func classNameFor(c runErrorClass) string {
@@ -798,9 +693,9 @@ func computeTopEmpty(data map[string]*perInstanceData, topN int) EmptyPatchSecti
 	if n > len(empties) {
 		n = len(empties)
 	}
-	sec.Instances = make([]EmptyPatchEntry, 0, n)
+	sec.Instances = make([]EmptyPatchDiagnostic, 0, n)
 	for _, d := range empties[:n] {
-		entry := EmptyPatchEntry{
+		entry := EmptyPatchDiagnostic{
 			InstanceID: d.InstanceID,
 			Turns:      d.Turns,
 		}
