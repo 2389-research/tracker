@@ -29,6 +29,15 @@ interleaved with harness internals.
 
 ### Changed
 
+- **Codebase hygiene audit (`docs/audits/2027-01-01-hygiene-audit.md`).**
+  A read-only, module-by-module pass over the whole tree at `9e05ceab` —
+  eight slice reports (329 findings: 47 P1, 170 P2, 112 P3) plus a
+  cross-module synthesis of the recurring seams (hand-synced parallel lists,
+  two drifted child-pipeline runners, no event/outcome choke point, four
+  drifting provider adapters, the exported surface vs the documented one, the
+  complexity ratchet's shape, duplicated utilities, dead code) and a
+  prioritised Wave 1/2/3 plan. Docs only; no code changed.
+
 - **`pipeline.RegistryFactory` gained a `workingDir string` parameter (#814).**
   Breaking exported signature change (pre-1.0, allowed by
   `docs/api-stability.md` §3): `pipeline.RegistryFactory` is now
