@@ -611,3 +611,115 @@ func TestErrorFromStatusCode_GeminiCreditsDepleted722(t *testing.T) {
 		t.Error("per-minute 429 must NOT be a billing error")
 	}
 }
+
+// TestSignalClassifiers_Gemini429QuotaExceededExclusion pins the one context
+// rule the shared phrase table must keep: bare "Quota exceeded" is a billing
+// signal (hasBillingSignal) but NOT exhaustion text (isExhaustionText),
+// because Gemini sends that wording on a per-minute 429. A 429 carrying it
+// therefore stays a retryable RateLimitError instead of pausing the run.
+func TestSignalClassifiers_Gemini429QuotaExceededExclusion(t *testing.T) {
+	cases := []struct {
+		name       string
+		msg        string
+		exhaustion bool
+		billing    bool
+		usageLimit bool
+	}{
+		{"bare quota exceeded", "Quota exceeded", false, true, false},
+		{"gemini per-minute quota exceeded", "Quota exceeded for quota metric 'Generate Content API requests per minute'. status: RESOURCE_EXHAUSTED", false, true, false},
+		{"openai exhausted quota wording", "You exceeded your current quota, please check your plan and billing details.", true, true, false},
+		{"openai exhausted quota with gemini rate-limit link", "You exceeded your current quota, please check your plan and billing details. https://ai.google.dev/gemini-api/docs/rate-limits", false, true, false},
+		{"insufficient_quota", "insufficient_quota: add credit", true, true, false},
+		{"anthropic credit balance", "Your credit balance is too low to access the Anthropic API.", true, true, false},
+		{"billing hard limit", "Billing hard limit has been reached", true, false, false},
+		{"gemini credits depleted", "Your prepayment credits are depleted. status: RESOURCE_EXHAUSTED", true, false, false},
+		{"subscription usage limit", "Claude AI usage limit reached", false, false, true},
+		{"plain rate limit", "rate limit reached", false, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isExhaustionText(tc.msg); got != tc.exhaustion {
+				t.Errorf("isExhaustionText(%q) = %v, want %v", tc.msg, got, tc.exhaustion)
+			}
+			if got := hasBillingSignal(tc.msg); got != tc.billing {
+				t.Errorf("hasBillingSignal(%q) = %v, want %v", tc.msg, got, tc.billing)
+			}
+			if got := hasUsageLimitSignal(tc.msg); got != tc.usageLimit {
+				t.Errorf("hasUsageLimitSignal(%q) = %v, want %v", tc.msg, got, tc.usageLimit)
+			}
+		})
+	}
+
+	// End to end: a Gemini per-minute 429 stays retryable, never a pause.
+	err := ErrorFromStatusCode(429, "Quota exceeded for quota metric 'Generate Content API requests per minute'. status: RESOURCE_EXHAUSTED", "gemini")
+	if _, ok := err.(*RateLimitError); !ok {
+		t.Errorf("gemini per-minute 429 = %T, want *RateLimitError", err)
+	}
+	if IsBillingError(err) {
+		t.Error("gemini per-minute 429 must not be a billing error")
+	}
+}
+
+// TestSignalPhrases_DerivedClassifiers pins that the one table in errors.go
+// feeds all three classifiers: every phrase answers the kinds it declares, the
+// onlyOutsideRateLimit guard narrows exhaustion text only, and the two halves
+// of the Gemini-429 rule are still in the table.
+func TestSignalPhrases_DerivedClassifiers(t *testing.T) {
+	if len(signalPhrases) == 0 {
+		t.Fatal("signalPhrases is empty")
+	}
+	kinds := []struct {
+		name string
+		kind signalKind
+	}{
+		{"billing", kindBilling},
+		{"exhaustion", kindExhaustion},
+		{"usage limit", kindUsageLimit},
+	}
+	for _, p := range signalPhrases {
+		for _, k := range kinds {
+			// p.text carries no rate-limit marker, so the guard does not narrow it here.
+			want := p.kinds&k.kind != 0
+			if got := hasSignal(p.text, k.kind); got != want {
+				t.Errorf("hasSignal(%q, %s) = %v, want %v", p.text, k.name, got, want)
+			}
+		}
+		if !p.onlyOutsideRateLimit {
+			continue
+		}
+		// A rate-limit marker turns the phrase back into a transient throttle
+		// for isExhaustionText, while hasBillingSignal still sees it.
+		if !isExhaustionText(p.text) {
+			t.Errorf("isExhaustionText(%q) = false, want true without a rate-limit marker", p.text)
+		}
+		if isExhaustionText(p.text + " (rate limit per minute)") {
+			t.Errorf("isExhaustionText(%q + rate-limit marker) = true, want false", p.text)
+		}
+		if !hasBillingSignal(p.text + " (rate limit per minute)") {
+			t.Errorf("hasBillingSignal(%q + rate-limit marker) = false, want true", p.text)
+		}
+	}
+
+	byText := func(text string) (signalPhrase, bool) {
+		for _, p := range signalPhrases {
+			if p.text == text {
+				return p, true
+			}
+		}
+		return signalPhrase{}, false
+	}
+	bare, ok := byText("quota exceeded")
+	if !ok {
+		t.Fatal(`signalPhrases is missing "quota exceeded"`)
+	}
+	if bare.kinds&kindExhaustion != 0 {
+		t.Error(`"quota exceeded" must not feed isExhaustionText: Gemini uses it for per-minute 429s`)
+	}
+	exceeded, ok := byText("exceeded your current quota")
+	if !ok {
+		t.Fatal(`signalPhrases is missing "exceeded your current quota"`)
+	}
+	if !exceeded.onlyOutsideRateLimit || exceeded.kinds&kindBilling == 0 || exceeded.kinds&kindExhaustion == 0 {
+		t.Error(`"exceeded your current quota" must feed hasBillingSignal and be onlyOutsideRateLimit for exhaustion`)
+	}
+}
