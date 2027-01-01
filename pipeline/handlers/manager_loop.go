@@ -16,11 +16,13 @@ import (
 
 // ManagerLoopHandler supervises a child pipeline by launching it asynchronously
 // and polling at intervals until the child completes or max cycles is reached.
+// Child resolution and engine construction go through the shared
+// pipeline.ChildPipeline path so manager_loop children inherit the same run
+// identity, branch scope, working_dir, finalization and input binding as
+// subgraph children (#820).
 type ManagerLoopHandler struct {
-	graphs          map[string]*pipeline.Graph
-	registry        *pipeline.HandlerRegistry
-	pipelineEvents  pipeline.PipelineEventHandler
-	registryFactory pipeline.RegistryFactory
+	child          *pipeline.ChildPipeline
+	pipelineEvents pipeline.PipelineEventHandler
 }
 
 // NewManagerLoopHandler creates a manager loop handler. All arguments may be nil;
@@ -35,10 +37,8 @@ func NewManagerLoopHandler(
 		pipelineEvents = pipeline.PipelineNoopHandler
 	}
 	return &ManagerLoopHandler{
-		graphs:          graphs,
-		registry:        registry,
-		pipelineEvents:  pipelineEvents,
-		registryFactory: factory,
+		child:          pipeline.NewChildPipeline(graphs, registry, pipelineEvents, factory),
+		pipelineEvents: pipelineEvents,
 	}
 }
 
@@ -415,15 +415,15 @@ func (h *ManagerLoopHandler) Execute(ctx context.Context, node *pipeline.Node, p
 		return pipeline.Outcome{Status: pipeline.OutcomeFail}, err
 	}
 
-	childGraph, childRegistry, err := h.resolveChildGraph(node.ID, cfg)
+	childRun, err := h.child.Resolve(node, cfg.subgraphRef)
 	if err != nil {
-		return pipeline.Outcome{Status: pipeline.OutcomeFail}, err
+		return pipeline.Outcome{Status: pipeline.OutcomeFail}, fmt.Errorf("manager_loop: %w", err)
 	}
 
 	childCtx, cancelChild := context.WithCancel(ctx)
 	defer cancelChild()
 
-	resultCh, steeringCh := h.startChildRun(ctx, childCtx, node.ID, pctx, cfg, childGraph, childRegistry)
+	resultCh, steeringCh := h.startChildRun(ctx, childCtx, node.ID, pctx, cfg, childRun)
 
 	// Poll loop. Using an explicit time.NewTimer (rather than time.After
 	// inside the select) so we can Stop+Reset it per iteration. time.After
@@ -454,67 +454,24 @@ func (h *ManagerLoopHandler) Execute(ctx context.Context, node *pipeline.Node, p
 	}
 }
 
-// resolveChildGraph looks up the manager_loop's referenced subgraph and
-// resolves the registry that will execute it, matching SubgraphHandler's
-// lookup pattern.
-func (h *ManagerLoopHandler) resolveChildGraph(nodeID string, cfg managerLoopConfig) (*pipeline.Graph, *pipeline.HandlerRegistry, error) {
-	if h.graphs == nil {
-		return nil, nil, fmt.Errorf("manager_loop: no subgraphs available, cannot find %q", cfg.subgraphRef)
-	}
-	childGraph, ok := h.graphs[cfg.subgraphRef]
-	if !ok {
-		return nil, nil, fmt.Errorf("manager_loop: subgraph %q not found", cfg.subgraphRef)
-	}
-	childRegistry := h.registry
-	if h.registryFactory != nil {
-		childRegistry = h.registryFactory(childGraph, nodeID, "")
-	}
-	// Defensive: if both registry and factory are nil we'd pass a nil
-	// registry to NewEngine and panic on the first handler lookup.
-	// Report clearly instead.
-	if childRegistry == nil {
-		return nil, nil, fmt.Errorf("manager_loop: no handler registry available for child subgraph %q", cfg.subgraphRef)
-	}
-	return childGraph, childRegistry, nil
-}
-
-// buildChildEngine assembles the child engine options: scoped events, the
-// initial context snapshot (+ inherited shell-untrust marks, #714), optional
-// steering channel, and (when present on ctx) the parent's BudgetGuard +
-// baseline-usage propagation (#188) so --max-* ceilings stay binding in a loop.
-func (h *ManagerLoopHandler) buildChildEngine(ctx context.Context, pctx *pipeline.PipelineContext, childGraph *pipeline.Graph, childRegistry *pipeline.HandlerRegistry, nodeID string, steeringCh chan map[string]string) *pipeline.Engine {
-	scopedPipeline := pipeline.NodeScopedPipelineHandler(nodeID, h.pipelineEvents)
-	engineOpts := []pipeline.EngineOption{
-		pipeline.WithInitialContext(pctx.Snapshot()),
-		pipeline.WithInitialShellUntrusted(pctx.ShellUntrustedKeys()), // #714: inherit resume shell-untrust
-		pipeline.WithPipelineEventHandler(scopedPipeline),
-	}
-	if steeringCh != nil {
-		engineOpts = append(engineOpts, pipeline.WithSteeringChan(steeringCh))
-	}
-	if runCtx := pipeline.ChildRunContextFromContext(ctx); runCtx != nil {
-		if runCtx.BudgetGuard != nil {
-			engineOpts = append(engineOpts, pipeline.WithBudgetGuard(runCtx.BudgetGuard))
-		}
-		if runCtx.Baseline != nil {
-			engineOpts = append(engineOpts, pipeline.WithBaselineUsage(runCtx.Baseline))
-		}
-	}
-	return pipeline.NewEngine(childGraph, childRegistry, engineOpts...)
-}
-
 // startChildRun builds the steering channel (if configured), assembles and
-// launches the child engine in its own goroutine, and emits the
-// child-started event. The event is stamped with the active run ID via
-// stampRunID (read from pctx), matching every other handler emitter so a
+// launches the child engine in its own goroutine through the shared
+// ChildPipeline path (so the child inherits run identity, branch scope,
+// working_dir, finalization and input binding — #657/#734/#814/#820), and
+// emits the child-started event. The event is stamped with the active run ID
+// via stampRunID (read from pctx), matching every other handler emitter so a
 // control plane keying by run_id sees consistent attribution.
-func (h *ManagerLoopHandler) startChildRun(ctx, childCtx context.Context, nodeID string, pctx *pipeline.PipelineContext, cfg managerLoopConfig, childGraph *pipeline.Graph, childRegistry *pipeline.HandlerRegistry) (chan engineResultMsg, chan map[string]string) {
+func (h *ManagerLoopHandler) startChildRun(ctx, childCtx context.Context, nodeID string, pctx *pipeline.PipelineContext, cfg managerLoopConfig, childRun *pipeline.ChildRun) (chan engineResultMsg, chan map[string]string) {
 	var steeringCh chan map[string]string
 	if cfg.steerExpr != "" && cfg.steerKeys != nil {
 		steeringCh = make(chan map[string]string, 1)
 	}
 
-	engine := h.buildChildEngine(ctx, pctx, childGraph, childRegistry, nodeID, steeringCh)
+	var extra []pipeline.EngineOption
+	if steeringCh != nil {
+		extra = append(extra, pipeline.WithSteeringChan(steeringCh))
+	}
+	engine := h.child.BuildEngine(ctx, pctx, childRun, extra...)
 
 	resultCh := make(chan engineResultMsg, 1)
 	go runManagerLoopChild(pipeline.WithSubgraphScope(childCtx, nodeID), engine, cfg.subgraphRef, resultCh)

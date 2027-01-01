@@ -20,12 +20,10 @@ type RegistryFactory func(graph *Graph, parentNodeID string, workingDir string) 
 
 // SubgraphHandler executes a named sub-pipeline inline as a single handler step.
 // It looks up the referenced graph by the node's "subgraph_ref" attribute and runs
-// it with the parent's context values as initial context.
+// it through the shared child-pipeline path (ChildPipeline), with the parent's
+// context values as initial context.
 type SubgraphHandler struct {
-	graphs          map[string]*Graph
-	registry        *HandlerRegistry
-	pipelineEvents  PipelineEventHandler
-	registryFactory RegistryFactory
+	child *ChildPipeline
 }
 
 // NewSubgraphHandler creates a handler that can execute any of the provided named graphs.
@@ -40,15 +38,7 @@ func NewSubgraphHandler(
 	if registry == nil && factory == nil {
 		panic("NewSubgraphHandler: registry and factory cannot both be nil")
 	}
-	if pipelineEvents == nil {
-		pipelineEvents = PipelineNoopHandler
-	}
-	return &SubgraphHandler{
-		graphs:          graphs,
-		registry:        registry,
-		pipelineEvents:  pipelineEvents,
-		registryFactory: factory,
-	}
+	return &SubgraphHandler{child: NewChildPipeline(graphs, registry, pipelineEvents, factory)}
 }
 
 // Name returns the handler name used for registry lookup.
@@ -57,69 +47,27 @@ func (h *SubgraphHandler) Name() string {
 }
 
 // Execute runs the referenced sub-pipeline and maps its result to an Outcome.
-// If the subgraph node has params, they are injected into the child graph before execution.
-// Pipeline and agent events from the child engine are scoped with the parent node ID
-// so the TUI can distinguish subgraph nodes from parent nodes.
+// Resolution (params, finalization, input binding, scoped registry) and engine
+// construction go through the shared ChildPipeline path so subgraph and
+// manager_loop children cannot drift (#820). Pipeline and agent events from
+// the child engine are scoped with the parent node ID so the TUI can
+// distinguish subgraph nodes from parent nodes.
 func (h *SubgraphHandler) Execute(ctx context.Context, node *Node, pctx *PipelineContext) (Outcome, error) {
-	subGraph, ref, workingDir, err := h.resolveSubgraphTarget(node)
+	ref, ok := node.Attrs["subgraph_ref"]
+	if !ok || ref == "" {
+		return Outcome{Status: OutcomeFail}, fmt.Errorf("node %q missing subgraph_ref attribute", node.ID)
+	}
+	run, err := h.child.Resolve(node, ref)
 	if err != nil {
 		return Outcome{Status: OutcomeFail}, err
 	}
-
-	subGraphWithParams, err := injectSubgraphParams(subGraph, node, ref)
-	if err != nil {
-		return Outcome{Status: OutcomeFail}, err
-	}
-	// #621: finalize the child graph so a subgraph runs the SAME
-	// execution-ready topology (rebuilt adjacency + endpoint invariants) that
-	// top-level execution gets via NewEngineFromGraph -> PrepareForExecution.
-	// Without this the child engine used bare NewEngine and could run a
-	// structurally-invalid graph that execution would reject. Done here (Execute
-	// already returns an error) rather than in buildSubgraphChildEngine, which
-	// has no error channel.
-	subGraphWithParams, err = PrepareForExecution(subGraphWithParams)
-	if err != nil {
-		return Outcome{Status: OutcomeFail}, fmt.Errorf("subgraph %q is not execution-ready: %w", ref, err)
-	}
-
-	// #556: bind the parent's subgraph_params to the child's declared inputs —
-	// validate against the child's `inputs` signature (fail closed on a missing
-	// required or invalid value) and seed the child's closed inputs.* namespace,
-	// so a subgraph call site drives a child's inputs the same way a top-level
-	// run does. dippin lints the arity cross-file (DIP160); this is the runtime
-	// half.
-	inputSeed, ierr := bindSubgraphInputs(subGraph, node, ref)
-	if ierr != nil {
-		return Outcome{Status: OutcomeFail}, ierr
-	}
-
-	engine := h.buildSubgraphChildEngine(ctx, pctx, subGraphWithParams, node.ID, inputSeed, workingDir)
-	result, err := engine.Run(WithSubgraphScope(ctx, node.ID))
+	result, err := h.child.Run(ctx, pctx, run)
 	// A paused child returns its PauseError; the %w wrap below keeps it in the
 	// chain, so the parent engine pauses at this node instead of failing.
 	if err != nil {
 		return Outcome{Status: OutcomeFail}, fmt.Errorf("subgraph %q execution failed: %w", ref, err)
 	}
-
 	return mapSubgraphResult(node.ID, result), nil
-}
-
-// resolveSubgraphTarget looks up the node's subgraph_ref and validates its
-// working_dir attr before any child work starts (#814).
-func (h *SubgraphHandler) resolveSubgraphTarget(node *Node) (subGraph *Graph, ref, workingDir string, err error) {
-	ref, ok := node.Attrs["subgraph_ref"]
-	if !ok || ref == "" {
-		return nil, "", "", fmt.Errorf("node %q missing subgraph_ref attribute", node.ID)
-	}
-	subGraph, ok = h.graphs[ref]
-	if !ok {
-		return nil, "", "", fmt.Errorf("subgraph %q not found", ref)
-	}
-	workingDir = node.Attrs["working_dir"]
-	if err := validateSubgraphWorkingDir(node.ID, workingDir); err != nil {
-		return nil, "", "", err
-	}
-	return subGraph, ref, workingDir, nil
 }
 
 // injectSubgraphParams merges the child workflow's own vars defaults with
@@ -292,46 +240,138 @@ func validateSubgraphWorkingDir(nodeID, wd string) error {
 	return nil
 }
 
-// buildSubgraphChildEngine assembles the child engine: a scoped pipeline
-// event handler (child node IDs prefixed with the parent node ID) and
-// registry, the parent's context snapshot, and — when the parent engine
-// stashed a budget guard + usage baseline on ctx — propagation of both to
-// the child so (a) the child engine halts if combined parent+child spend
-// breaches a --max-tokens / --max-cost ceiling mid-subgraph, and (b) child
-// usage still flows back via Outcome.ChildUsage. Prior to #183 neither was
-// done, which made subgraphs a full bypass of operator-configured budgets.
-// The parent run's identity is re-propagated too (inheritedRunIdentityOpts,
-// #657), and a subgraph node's working_dir scopes the child registry (#814).
-func (h *SubgraphHandler) buildSubgraphChildEngine(ctx context.Context, pctx *PipelineContext, subGraphWithParams *Graph, nodeID string, inputSeed map[string]string, workingDir string) *Engine {
-	scopedPipeline := NodeScopedPipelineHandler(nodeID, h.pipelineEvents)
-	childRegistry := h.registry
-	if h.registryFactory != nil {
-		childRegistry = h.registryFactory(subGraphWithParams, nodeID, workingDir)
-	}
+// ChildPipeline is the one child-pipeline run path shared by SubgraphHandler
+// and handlers.ManagerLoopHandler (#820). Resolve prepares the referenced
+// child graph — working_dir validation (#814), scoped registry, params
+// injection, execution finalization (#621), declared-input binding (#556) —
+// and BuildEngine/Run assemble and execute its engine with the shared option
+// set (inherited run identity #657, branch scope #734, shell-untrust #714,
+// and parent budget guard / usage baseline propagation #183/#188). Both
+// handlers go through this type so their child runs cannot drift again.
+type ChildPipeline struct {
+	graphs          map[string]*Graph
+	registry        *HandlerRegistry
+	registryFactory RegistryFactory
+	pipelineEvents  PipelineEventHandler
+}
 
-	// Start from the parent's context snapshot (existing subgraph inheritance),
-	// then overlay the child's bound inputs.* so the child's declared inputs win
-	// over any same-named key inherited from the parent (#556).
+// NewChildPipeline creates the shared child-pipeline run path. A nil
+// pipelineEvents becomes PipelineNoopHandler.
+func NewChildPipeline(graphs map[string]*Graph, registry *HandlerRegistry, pipelineEvents PipelineEventHandler, factory RegistryFactory) *ChildPipeline {
+	if pipelineEvents == nil {
+		pipelineEvents = PipelineNoopHandler
+	}
+	return &ChildPipeline{graphs: graphs, registry: registry, registryFactory: factory, pipelineEvents: pipelineEvents}
+}
+
+// ChildRun is a resolved, execution-ready child-pipeline run.
+type ChildRun struct {
+	Ref        string
+	Graph      *Graph
+	Registry   *HandlerRegistry
+	WorkingDir string
+	InputSeed  map[string]string
+	NodeID     string
+}
+
+// Resolve looks up ref, validates the node's working_dir (#814), builds a
+// registry scoped to that working_dir, injects params, finalizes the child
+// graph for execution (#621), and binds its declared inputs (#556).
+func (c *ChildPipeline) Resolve(node *Node, ref string) (*ChildRun, error) {
+	childGraph, ok := c.graphs[ref]
+	if !ok {
+		return nil, fmt.Errorf("subgraph %q not found", ref)
+	}
+	workingDir := node.Attrs["working_dir"]
+	if err := validateSubgraphWorkingDir(node.ID, workingDir); err != nil {
+		return nil, err
+	}
+	prepared, err := prepareChildGraph(childGraph, node, ref)
+	if err != nil {
+		return nil, err
+	}
+	inputSeed, err := bindSubgraphInputs(childGraph, node, ref)
+	if err != nil {
+		return nil, err
+	}
+	childRegistry := c.registry
+	if c.registryFactory != nil {
+		childRegistry = c.registryFactory(prepared, node.ID, workingDir)
+	}
+	if childRegistry == nil {
+		return nil, fmt.Errorf("no handler registry available for child subgraph %q", ref)
+	}
+	return &ChildRun{
+		Ref: ref, Graph: prepared, Registry: childRegistry,
+		WorkingDir: workingDir, InputSeed: inputSeed, NodeID: node.ID,
+	}, nil
+}
+
+// prepareChildGraph injects subgraph params and finalizes the child graph so
+// it runs the SAME execution-ready topology (rebuilt adjacency + endpoint
+// invariants) that top-level execution gets via PrepareForExecution (#621).
+// Without finalization the child engine could run a structurally-invalid
+// graph that execution would reject.
+func prepareChildGraph(childGraph *Graph, node *Node, ref string) (*Graph, error) {
+	withParams, err := injectSubgraphParams(childGraph, node, ref)
+	if err != nil {
+		return nil, err
+	}
+	prepared, err := PrepareForExecution(withParams)
+	if err != nil {
+		return nil, fmt.Errorf("subgraph %q is not execution-ready: %w", ref, err)
+	}
+	return prepared, nil
+}
+
+// BuildEngine builds the child engine for run with the shared option set;
+// extra options are appended (manager_loop adds its steering channel).
+func (c *ChildPipeline) BuildEngine(ctx context.Context, pctx *PipelineContext, run *ChildRun, extra ...EngineOption) *Engine {
+	opts := childEngineOptions(ctx, pctx, run.NodeID, c.pipelineEvents, run.InputSeed)
+	opts = append(opts, extra...)
+	return NewEngine(run.Graph, run.Registry, opts...)
+}
+
+// Run executes run synchronously under the node's subgraph scope.
+func (c *ChildPipeline) Run(ctx context.Context, pctx *PipelineContext, run *ChildRun, extra ...EngineOption) (*EngineResult, error) {
+	return c.BuildEngine(ctx, pctx, run, extra...).Run(WithSubgraphScope(ctx, run.NodeID))
+}
+
+// childEngineOptions assembles the options every child-pipeline engine shares:
+// scoped pipeline events, the parent context snapshot overlaid with bound
+// inputs (#556), inherited shell-untrust (#714), inherited run identity
+// (#657) and branch scope (#734), and the parent's budget guard + usage
+// baseline (#183/#188).
+func childEngineOptions(ctx context.Context, pctx *PipelineContext, nodeID string, events PipelineEventHandler, inputSeed map[string]string) []EngineOption {
 	initCtx := pctx.Snapshot()
 	for k, v := range inputSeed {
 		initCtx[k] = v
 	}
-	childOpts := []EngineOption{
+	opts := []EngineOption{
 		WithInitialContext(initCtx),
-		WithInitialShellUntrusted(pctx.ShellUntrustedKeys()), // #714: inherit resume shell-untrust
-		WithPipelineEventHandler(scopedPipeline),
+		WithInitialShellUntrusted(pctx.ShellUntrustedKeys()),
+		WithPipelineEventHandler(NodeScopedPipelineHandler(nodeID, events)),
 	}
-	childOpts = append(childOpts, inheritedRunIdentityOpts(pctx)...)
-	childOpts = append(childOpts, inheritedBranchScopeOpts(pctx)...)
-	if runCtx := ChildRunContextFromContext(ctx); runCtx != nil {
-		if runCtx.BudgetGuard != nil {
-			childOpts = append(childOpts, WithBudgetGuard(runCtx.BudgetGuard))
-		}
-		if runCtx.Baseline != nil {
-			childOpts = append(childOpts, WithBaselineUsage(runCtx.Baseline))
-		}
+	opts = append(opts, inheritedRunIdentityOpts(pctx)...)
+	opts = append(opts, inheritedBranchScopeOpts(pctx)...)
+	return appendChildRunContextOpts(ctx, opts)
+}
+
+// appendChildRunContextOpts propagates the parent's budget guard and usage
+// baseline to the child so --max-* ceilings stay binding (#183) and child
+// spend rolls up via Outcome.ChildUsage (#188).
+func appendChildRunContextOpts(ctx context.Context, opts []EngineOption) []EngineOption {
+	runCtx := ChildRunContextFromContext(ctx)
+	if runCtx == nil {
+		return opts
 	}
-	return NewEngine(subGraphWithParams, childRegistry, childOpts...)
+	if runCtx.BudgetGuard != nil {
+		opts = append(opts, WithBudgetGuard(runCtx.BudgetGuard))
+	}
+	if runCtx.Baseline != nil {
+		opts = append(opts, WithBaselineUsage(runCtx.Baseline))
+	}
+	return opts
 }
 
 // mapSubgraphResult maps a completed child EngineResult to the subgraph
