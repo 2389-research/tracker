@@ -72,9 +72,9 @@ func statusFromActivity(activity []ActivityEntry) (string, bool) {
 		return "", false
 	}
 	if slices.ContainsFunc(activity, func(e ActivityEntry) bool { return e.Type == "validation_overridden" }) {
-		return "validation_overridden", true
+		return string(pipeline.OutcomeValidationOverridden), true
 	}
-	return "success", true
+	return string(pipeline.OutcomeSuccess), true
 }
 
 // lastSegment returns the entries from the last pipeline_started onward: every
@@ -98,9 +98,9 @@ func lastSegment(activity []ActivityEntry) []ActivityEntry {
 func terminalHaltStatus(eventType string) (string, bool) {
 	switch eventType {
 	case "pipeline_failed":
-		return "fail", true
+		return string(pipeline.OutcomeFail), true
 	case "budget_exceeded":
-		return "budget_exceeded", true
+		return string(pipeline.OutcomeBudgetExceeded), true
 	case "billing_paused":
 		return string(pipeline.OutcomePausedBilling), true
 	case "gate_paused":
@@ -115,12 +115,12 @@ func terminalHaltStatus(eventType string) (string, bool) {
 // pipeline_completed in statusFromActivity.
 func statusFromCheckpoint(cp *pipeline.Checkpoint) string {
 	if len(cp.ValidationOverrides) > 0 && cp.CurrentNode == "" {
-		return "validation_overridden"
+		return string(pipeline.OutcomeValidationOverridden)
 	}
 	if cp.CurrentNode != "" {
-		return "fail"
+		return string(pipeline.OutcomeFail)
 	}
-	return "success"
+	return string(pipeline.OutcomeSuccess)
 }
 
 // buildAuditRecommendations assembles the recommendation list for an AuditReport.
@@ -202,11 +202,12 @@ func restartRecs(cp *pipeline.Checkpoint) []string {
 // caught them; after D12 they surface as their own status string and would
 // otherwise silently no-op here.
 func haltedRecs(cp *pipeline.Checkpoint, status string) []string {
-	if (status != "fail" && status != "budget_exceeded") || cp.CurrentNode == "" {
+	st := pipeline.TerminalStatus(status)
+	if (st != pipeline.OutcomeFail && st != pipeline.OutcomeBudgetExceeded) || cp.CurrentNode == "" {
 		return nil
 	}
 	verb := "failed"
-	if status == "budget_exceeded" {
+	if st == pipeline.OutcomeBudgetExceeded {
 		verb = "halted (budget exceeded)"
 	}
 	return []string{fmt.Sprintf("Pipeline %s at %s — check error details above", verb, cp.CurrentNode)}

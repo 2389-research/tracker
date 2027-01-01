@@ -646,15 +646,18 @@ func TestPrintRunList_BundleColumn(t *testing.T) {
 
 // TestPrintRunList_StatusIcons verifies the Status column icon mapping for
 // every status the runtime can emit: success → "ok", validation_overridden →
-// "override", budget_exceeded → "budget", fail → "FAIL". Pins Gap 5.2 Task 21:
-// the override/budget icons were silently rendered as the default "+" before
-// classifyStatus (Task 15) and the icon switch widening here.
+// "override", budget_exceeded → "budget", fail → "FAIL", and the recoverable
+// pauses → "paused" (classified via TerminalStatus.IsPaused, K2). Pins Gap 5.2
+// Task 21: the override/budget icons were silently rendered as the default "+"
+// before classifyStatus (Task 15) and the icon switch widening here.
 func TestPrintRunList_StatusIcons(t *testing.T) {
 	runs := []tracker.RunSummary{
 		{RunID: "successrun0000", Status: "success", Nodes: 1},
 		{RunID: "overriderun000", Status: "validation_overridden", Nodes: 1},
 		{RunID: "budgetrun00000", Status: "budget_exceeded", Nodes: 1, FailedAt: "BuildNode"},
 		{RunID: "failrun0000000", Status: "fail", Nodes: 1, FailedAt: "ImplNode"},
+		{RunID: "billingpauser0", Status: "paused_billing", Nodes: 1},
+		{RunID: "gatepausedrun0", Status: "paused_gate", Nodes: 1},
 	}
 	out := captureStdout(t, func() { printRunList(runs) })
 
@@ -678,6 +681,8 @@ func TestPrintRunList_StatusIcons(t *testing.T) {
 		{"overriderun000", "override"},
 		{"budgetrun00000", "budget"},
 		{"failrun0000000", "FAIL"},
+		{"billingpauser0", "paused"},
+		{"gatepausedrun0", "paused"},
 	}
 	for _, c := range cases {
 		line := findLine(c.runID)
@@ -695,6 +700,40 @@ func TestPrintRunList_StatusIcons(t *testing.T) {
 	budgetLine := findLine("budgetrun00000")
 	if strings.Contains(budgetLine, "FAIL") {
 		t.Errorf("budget row should not contain FAIL: %q", budgetLine)
+	}
+
+	// The recoverable pauses must not show their raw snake_case token (K2).
+	for _, prefix := range []string{"billingpauser0", "gatepausedrun0"} {
+		line := findLine(prefix)
+		if strings.Contains(line, "paused_billing") || strings.Contains(line, "paused_gate") {
+			t.Errorf("%s row leaked raw status token: %q", prefix, line)
+		}
+	}
+}
+
+// TestStatusIcon_Classification pins the statusIcon classifier: the four
+// original statuses keep their labels, both recoverable pauses classify via
+// TerminalStatus.IsPaused to "paused", and an unknown future value stays the
+// raw token (fail-safe for the open enum).
+func TestStatusIcon_Classification(t *testing.T) {
+	cases := []struct {
+		status string
+		want   string
+	}{
+		{string(pipeline.OutcomeSuccess), "ok"},
+		{string(pipeline.OutcomeValidationOverridden), "override"},
+		{string(pipeline.OutcomeBudgetExceeded), "budget"},
+		{string(pipeline.OutcomeFail), "FAIL"},
+		{string(pipeline.OutcomePausedBilling), "paused"},
+		{string(pipeline.OutcomePausedGate), "paused"},
+		{"unknown_future_status", "unknown_future_status"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.status, func(t *testing.T) {
+			if got := statusIcon(tc.status); got != tc.want {
+				t.Errorf("statusIcon(%q) = %q, want %q", tc.status, got, tc.want)
+			}
+		})
 	}
 }
 

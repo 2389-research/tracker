@@ -955,6 +955,79 @@ func TestTerminalHaltStatus_GatePaused(t *testing.T) {
 	}
 }
 
+// TestAuditStatus_UsesPipelineOutcomeConstants pins every status string the
+// audit derivation can emit to the pipeline.Outcome* constants. K1 in the
+// root-cli hygiene audit found the literals hardcoded next to two sites that
+// already used the constants; this test keeps the producer and the constants
+// spell-locked so a rename surfaces here instead of silently producing an
+// unknown status.
+func TestAuditStatus_UsesPipelineOutcomeConstants(t *testing.T) {
+	for _, tc := range []struct {
+		eventType string
+		want      pipeline.TerminalStatus
+	}{
+		{"pipeline_failed", pipeline.OutcomeFail},
+		{"budget_exceeded", pipeline.OutcomeBudgetExceeded},
+		{"billing_paused", pipeline.OutcomePausedBilling},
+		{"gate_paused", pipeline.OutcomePausedGate},
+	} {
+		got, ok := terminalHaltStatus(tc.eventType)
+		if !ok || got != string(tc.want) {
+			t.Errorf("terminalHaltStatus(%q) = (%q, %v), want (%q, true)", tc.eventType, got, ok, tc.want)
+		}
+	}
+
+	cpCases := []struct {
+		name string
+		cp   *pipeline.Checkpoint
+		want pipeline.TerminalStatus
+	}{
+		{"override on finished run", &pipeline.Checkpoint{ValidationOverrides: []pipeline.OverrideDetail{{GateNodeID: "Gate"}}}, pipeline.OutcomeValidationOverridden},
+		{"halted mid-graph", &pipeline.Checkpoint{CurrentNode: "Implement"}, pipeline.OutcomeFail},
+		{"clean checkpoint", &pipeline.Checkpoint{}, pipeline.OutcomeSuccess},
+	}
+	for _, tc := range cpCases {
+		if got := statusFromCheckpoint(tc.cp); got != string(tc.want) {
+			t.Errorf("%s: statusFromCheckpoint = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	activityCases := []struct {
+		name   string
+		events []ActivityEntry
+		want   pipeline.TerminalStatus
+	}{
+		{"completed", []ActivityEntry{{Type: "pipeline_completed"}}, pipeline.OutcomeSuccess},
+		{"completed with override", []ActivityEntry{{Type: "validation_overridden"}, {Type: "pipeline_completed"}}, pipeline.OutcomeValidationOverridden},
+		{"failed", []ActivityEntry{{Type: "pipeline_failed"}}, pipeline.OutcomeFail},
+		{"budget halt", []ActivityEntry{{Type: "budget_exceeded"}}, pipeline.OutcomeBudgetExceeded},
+	}
+	for _, tc := range activityCases {
+		got, ok := statusFromActivity(tc.events)
+		if !ok || got != string(tc.want) {
+			t.Errorf("%s: statusFromActivity = (%q, %v), want (%q, true)", tc.name, got, ok, tc.want)
+		}
+	}
+}
+
+// TestHaltedRecs_ClassifiesByTerminalStatus pins the halted-at hint to the
+// OutcomeFail / OutcomeBudgetExceeded constants: both statuses produce a hint,
+// everything else (success, paused, unknown) stays silent.
+func TestHaltedRecs_ClassifiesByTerminalStatus(t *testing.T) {
+	cp := &pipeline.Checkpoint{CurrentNode: "Implement"}
+	if recs := haltedRecs(cp, string(pipeline.OutcomeFail)); len(recs) != 1 || !strings.Contains(recs[0], "Pipeline failed at Implement") {
+		t.Errorf("haltedRecs(fail) = %v, want one 'Pipeline failed at Implement' rec", recs)
+	}
+	if recs := haltedRecs(cp, string(pipeline.OutcomeBudgetExceeded)); len(recs) != 1 || !strings.Contains(recs[0], "halted (budget exceeded)") {
+		t.Errorf("haltedRecs(budget_exceeded) = %v, want one 'halted (budget exceeded)' rec", recs)
+	}
+	for _, status := range []string{string(pipeline.OutcomeSuccess), string(pipeline.OutcomePausedBilling), string(pipeline.OutcomeValidationOverridden)} {
+		if recs := haltedRecs(cp, status); len(recs) != 0 {
+			t.Errorf("haltedRecs(%q) = %v, want no recs", status, recs)
+		}
+	}
+}
+
 func TestStatusFromActivity_LastSegmentWins(t *testing.T) {
 	seq := func(types ...string) []ActivityEntry {
 		out := make([]ActivityEntry, len(types))
