@@ -132,40 +132,14 @@ func run(opts *runOptions) error {
 	}
 
 	artifactDir := resolveArtifactDir(opts.workdir, opts.artifactDir)
-	agentHandler, pipelineHandler, traceObs := buildConsoleEventHandlers(opts.verbose, opts.jsonOut)
-
-	cfg := tracker.Config{
-		WorkingDir:     opts.workdir,
-		ArtifactDir:    artifactDir,
-		Backend:        opts.backend,
-		Budget:         opts.budget,
-		GatewayURL:     opts.gatewayURL,
-		GatewayKind:    tracker.GatewayKind(opts.gatewayKind),
-		Subgraphs:      subgraphs,
-		BundleIdentity: bundleInfo.Identity,
-		ToolSafety:     &opts.toolSafety,
-		// Effective --param values ride Config for Config.Capture to persist.
-		Params: effectiveParams,
-		// loadAndPreflightPipeline already ran the CLI git preflight (with TTY
-		// prompting); disable the library's non-interactive one.
-		Git:          &tracker.GitConfig{Preflight: tracker.GitPreflightOff},
-		EventHandler: pipelineHandler,
-		AgentEvents:  agentHandler,
-		LLMTrace:     traceObs,
-		// Library-owned run capture (run.json + spec + activity.jsonl) via
-		// Config.Capture — one wiring shared with embedders.
-		Capture: buildCaptureConfig(opts.verbose, opts.resume),
-	}
+	cfg := consoleRunConfig(baseRunConfig(opts, subgraphs, bundleInfo, effectiveParams, artifactDir), opts.verbose, opts.jsonOut)
 	applyInterviewerToConfig(&cfg, opts, isatty.IsTerminal(os.Stdin.Fd()))
-	opts.applyResume(&cfg)
-	// Report run lifecycle to herdr when inside a herdr pane; a no-op otherwise.
-	defer attachHerdr(&cfg, humanAnswersGates(opts))()
 
-	eng, err := tracker.NewEngineFromGraph(ctx, graph, cfg)
+	eng, release, err := newRunEngine(ctx, graph, cfg, opts)
 	if err != nil {
 		return err
 	}
-	defer eng.Close()
+	defer release()
 	if err := opts.confirmAnswerTarget(artifactDir); err != nil {
 		return err
 	}
@@ -350,10 +324,11 @@ func runTUI(opts *runOptions) error {
 	// client is built bare (no token-tracker middleware); the library attaches
 	// the shared tracker exactly once via Config.TokenTracker.
 	tokenTracker := llm.NewTokenTracker()
-	llmClient, err := resolveLLMClient(opts.backend, graph, subgraphs)
-	if err != nil {
-		return err
-	}
+	// Early client resolution stays: the TUI's own consumers (native autopilot
+	// interviewer, setupTUIProgram) need a client before the engine exists. It
+	// does not decide whether a missing client is fatal — the library's
+	// resolveCompleter owns that rule, and newRunEngine applies it below.
+	llmClient, llmErr := resolveLLMClientEarly(opts.backend)
 	if llmClient != nil {
 		defer llmClient.Close()
 	}
@@ -369,44 +344,13 @@ func runTUI(opts *runOptions) error {
 	sendFn := tui.SendFunc(func(msg tea.Msg) { prog.Send(msg) })
 	interviewer := chooseTUIInterviewer(sendFn, opts.autopilot, llmClient, opts.backend, opts.webhookGate)
 
-	cfg := tracker.Config{
-		WorkingDir:     opts.workdir,
-		ArtifactDir:    artifactDir,
-		Backend:        opts.backend,
-		Budget:         opts.budget,
-		GatewayURL:     opts.gatewayURL,
-		GatewayKind:    tracker.GatewayKind(opts.gatewayKind),
-		Subgraphs:      subgraphs,
-		BundleIdentity: bundleInfo.Identity,
-		ToolSafety:     &opts.toolSafety,
-		// Effective --param values ride Config for Config.Capture to persist.
-		Params:       effectiveParams,
-		Git:          &tracker.GitConfig{Preflight: tracker.GitPreflightOff},
-		EventHandler: buildTUIPipelineHandler(prog),
-		AgentEvents:  buildTUIAgentHandler(prog),
-		LLMTrace:     buildTUITraceObserver(prog, opts.verbose),
-		TokenTracker: tokenTracker,
-		Interviewer:  interviewer, // cancelled by eng.Close() if it is a canceller
-		// Library-owned run capture (activity.jsonl + spec + run.json), same
-		// path as the non-TUI run() and library embedders. The TUI handlers
-		// above stay prog.Send-only; the library combines in the capture writes.
-		Capture: buildCaptureConfig(opts.verbose, opts.resume),
-	}
-	// Guard the typed-nil trap: a nil *llm.Client assigned to the
-	// agent.Completer interface is non-nil, defeating resolveCompleter's
-	// fallback and risking a nil-deref. Only set a real client.
-	if llmClient != nil {
-		cfg.LLMClient = llmClient
-	}
-	opts.applyResume(&cfg)
-	// Report run lifecycle to herdr when inside a herdr pane; a no-op otherwise.
-	defer attachHerdr(&cfg, humanAnswersGates(opts))()
+	cfg := tuiRunConfig(baseRunConfig(opts, subgraphs, bundleInfo, effectiveParams, artifactDir), prog, tokenTracker, interviewer, llmClient, opts.verbose)
 
-	eng, err := tracker.NewEngineFromGraph(ctx, graph, cfg)
+	eng, release, err := newRunEngine(ctx, graph, cfg, opts)
 	if err != nil {
-		return err
+		return engineStartError(err, llmErr)
 	}
-	defer eng.Close()
+	defer release()
 
 	outcome, err := runTUIWithEngine(ctx, eng, prog, opts.failOnOverride)
 	if err != nil {

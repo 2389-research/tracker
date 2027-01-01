@@ -7,7 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	tracker "github.com/2389-research/tracker"
+	"github.com/2389-research/tracker/llm"
 	"github.com/2389-research/tracker/pipeline"
+	"github.com/2389-research/tracker/pipeline/handlers"
 )
 
 // --- Task 19: --fail-on-override flag + TRACKER_FAIL_ON_OVERRIDE env var --------------------
@@ -172,5 +175,100 @@ func TestHeadlineOverride_Empty(t *testing.T) {
 	got := headlineOverride(nil)
 	if got.GateNodeID != "" || got.Label != "" {
 		t.Errorf("expected zero value for empty input, got %+v", got)
+	}
+}
+
+// --- baseRunConfig: the Config wiring shared by run() and runTUI() ------------------
+
+// TestBaseRunConfig_SharedFields pins the shared wiring both run modes get from one
+// constructor: the 12 fields that used to be typed twice, plus the two invariants
+// that are easy to lose in a copy (git preflight off, capture on). Per-mode fields
+// must stay zero so the callers own them.
+func TestBaseRunConfig_SharedFields(t *testing.T) {
+	subgraphs := map[string]*pipeline.Graph{"sub": pipeline.NewGraph("sub")}
+	bundleInfo := pipeline.BundleInfo{Identity: "sha256:abc"}
+	params := map[string]string{"key": "value"}
+	opts := &runOptions{
+		workdir:     "/tmp/work",
+		backend:     "claude-code",
+		budget:      pipeline.BudgetLimits{MaxTotalTokens: 4242},
+		gatewayURL:  "https://gw.example.com",
+		gatewayKind: "bedrock",
+		verbose:     true,
+		toolSafety:  handlers.ToolHandlerConfig{BypassDenylist: true},
+	}
+
+	cfg := baseRunConfig(opts, subgraphs, bundleInfo, params, "/tmp/work/runs")
+
+	if cfg.WorkingDir != opts.workdir {
+		t.Errorf("WorkingDir = %q, want %q", cfg.WorkingDir, opts.workdir)
+	}
+	if cfg.ArtifactDir != "/tmp/work/runs" {
+		t.Errorf("ArtifactDir = %q, want the resolved artifact dir", cfg.ArtifactDir)
+	}
+	if cfg.Backend != opts.backend {
+		t.Errorf("Backend = %q, want %q", cfg.Backend, opts.backend)
+	}
+	if cfg.Budget.MaxTotalTokens != 4242 {
+		t.Errorf("Budget = %+v, want MaxTotalTokens 4242", cfg.Budget)
+	}
+	if cfg.GatewayURL != opts.gatewayURL || cfg.GatewayKind != tracker.GatewayKind("bedrock") {
+		t.Errorf("gateway = (%q, %q), want (%q, bedrock)", cfg.GatewayURL, cfg.GatewayKind, opts.gatewayURL)
+	}
+	if len(cfg.Subgraphs) != 1 || cfg.Subgraphs["sub"] == nil {
+		t.Errorf("Subgraphs = %v, want the passed subgraph map", cfg.Subgraphs)
+	}
+	if cfg.BundleIdentity != "sha256:abc" {
+		t.Errorf("BundleIdentity = %q, want the bundle identity", cfg.BundleIdentity)
+	}
+	if cfg.Params["key"] != "value" {
+		t.Errorf("Params = %v, want the effective params", cfg.Params)
+	}
+	if cfg.ToolSafety != &opts.toolSafety {
+		t.Errorf("ToolSafety = %p, want a pointer to opts.toolSafety", cfg.ToolSafety)
+	}
+	// The CLI git preflight already ran in loadAndPreflightPipeline.
+	if cfg.Git == nil || cfg.Git.Preflight != tracker.GitPreflightOff {
+		t.Errorf("Git = %+v, want Preflight off", cfg.Git)
+	}
+	// Library-owned run capture is on for both modes, --verbose drives raw capture.
+	if cfg.Capture == nil || !cfg.Capture.CaptureRawLLM {
+		t.Errorf("Capture = %+v, want non-nil with CaptureRawLLM true", cfg.Capture)
+	}
+	// Per-mode handlers stay with the caller.
+	if cfg.EventHandler != nil || cfg.AgentEvents != nil || cfg.LLMTrace != nil ||
+		cfg.TokenTracker != nil || cfg.Interviewer != nil || cfg.LLMClient != nil {
+		t.Error("per-mode fields (handlers, tracker, interviewer, client) must stay nil in baseRunConfig")
+	}
+}
+
+// TestPerModeRunConfig_WiresPresentationSeams: the two per-mode helpers attach
+// only the presentation seams (and, for TUI, the shared token tracker) on top
+// of the base Config; the shared wiring survives and a nil *llm.Client stays a
+// nil interface (the typed-nil trap).
+func TestPerModeRunConfig_WiresPresentationSeams(t *testing.T) {
+	base := tracker.Config{WorkingDir: "/tmp/work", ArtifactDir: "/tmp/work/runs", Backend: "native"}
+
+	console := consoleRunConfig(base, false, true)
+	if console.EventHandler == nil || console.AgentEvents == nil || console.LLMTrace == nil {
+		t.Error("consoleRunConfig: want the pipeline, agent and trace handlers set")
+	}
+	if console.WorkingDir != base.WorkingDir || console.ArtifactDir != base.ArtifactDir || console.Backend != base.Backend {
+		t.Error("consoleRunConfig: must not touch the shared Config fields")
+	}
+	if console.TokenTracker != nil || console.Interviewer != nil {
+		t.Error("consoleRunConfig: must leave the TUI-only fields zero")
+	}
+
+	tokens := llm.NewTokenTracker()
+	tuiCfg := tuiRunConfig(base, nil, tokens, nil, nil, false)
+	if tuiCfg.EventHandler == nil || tuiCfg.AgentEvents == nil || tuiCfg.LLMTrace == nil {
+		t.Error("tuiRunConfig: want the prog.Send handlers set")
+	}
+	if tuiCfg.TokenTracker != tokens {
+		t.Error("tuiRunConfig: want the shared token tracker threaded through")
+	}
+	if tuiCfg.LLMClient != nil {
+		t.Error("tuiRunConfig: a nil *llm.Client must stay a nil Completer (typed-nil trap)")
 	}
 }
