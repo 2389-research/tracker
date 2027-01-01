@@ -151,7 +151,6 @@ func (e *Engine) handleGoalGateRetry(s *runState, currentNodeID, target, gateNod
 	e.emit(PipelineEvent{
 		Type:      EventStageRetrying,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    gateNodeID, NodeKind: gateNode.Handler, AttemptNo: s.cp.RetryCount(gateNodeID),
 		Message: msg,
 	})

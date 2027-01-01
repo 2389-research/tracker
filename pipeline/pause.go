@@ -98,7 +98,6 @@ func (e *Engine) haltForPause(s *runState, nodeID string, pe *PauseError, workPr
 		Type:           pauseEventType(pe.Status),
 		Gate:           gate,
 		Timestamp:      time.Now(),
-		RunID:          s.runID,
 		NodeID:         nodeID,
 		Message:        msg,
 		Err:            pe.Err,
@@ -121,7 +120,7 @@ func (e *Engine) publishPausedGates(s *runState, pe *PauseError) *GateDetail {
 	}
 	if dir := runDirOf(s.pctx); dir != "" {
 		if err := writeGateMirror(dir, pe.Gates); err != nil {
-			e.emit(PipelineEvent{Type: EventWarning, Timestamp: time.Now(), RunID: s.runID,
+			e.emit(PipelineEvent{Type: EventWarning, Timestamp: time.Now(),
 				Message: fmt.Sprintf("could not write %s: %v", GateMirrorFile, err), Err: err})
 		}
 	}

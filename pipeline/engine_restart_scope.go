@@ -281,7 +281,6 @@ func (e *Engine) resetEnclosedRestartBudgets(s *runState, header string, maxRest
 		e.emit(PipelineEvent{
 			Type:      EventRestartBudgetReset,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    target,
 			Message:   msg,
 			Decision: &DecisionDetail{

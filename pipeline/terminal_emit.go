@@ -44,7 +44,7 @@ func (e *Engine) recoverPanic(s *runState, r any) (*EngineResult, error) {
 // authoritative status is set in exactly one place.
 func (e *Engine) emitFailed(s *runState, msg string, err error) {
 	e.emit(PipelineEvent{
-		Type: EventPipelineFailed, Timestamp: time.Now(), RunID: s.runID,
+		Type: EventPipelineFailed, Timestamp: time.Now(),
 		Message: msg, Err: err, TerminalStatus: string(OutcomeFail),
 	})
 	s.terminalEmitted = true
@@ -76,7 +76,6 @@ func (e *Engine) emitTerminalBackstop(s *runState, result *EngineResult) {
 	e.emit(PipelineEvent{
 		Type:           evtType,
 		Timestamp:      time.Now(),
-		RunID:          s.runID,
 		Message:        "pipeline halted",
 		TerminalStatus: status,
 	})
@@ -112,7 +111,6 @@ func (e *Engine) haltForBudget(s *runState, breach BudgetBreach) loopResult {
 	e.emit(PipelineEvent{
 		Type:           EventBudgetExceeded,
 		Timestamp:      time.Now(),
-		RunID:          s.runID,
 		Message:        breach.Message,
 		Cost:           costSnap,
 		TerminalStatus: string(OutcomeBudgetExceeded),
@@ -141,7 +139,6 @@ func (e *Engine) buildSuccessResult(s *runState) *EngineResult {
 	e.emit(PipelineEvent{
 		Type:           EventPipelineCompleted,
 		Timestamp:      time.Now(),
-		RunID:          s.runID,
 		Message:        "pipeline completed",
 		TerminalStatus: string(status),
 	})

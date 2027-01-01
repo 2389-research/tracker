@@ -110,6 +110,7 @@ type Engine struct {
 	workDir                string // project working directory; enables working-tree WIP preservation (#488)
 	steeringCh             <-chan map[string]string
 	bundleIdentity         string // stamped on every emitted PipelineEvent; empty for non-bundle runs
+	runID                  string // active run id, set in initRunState; stamped on every emitted PipelineEvent that lacks one
 	// restartScopes caches the graph's natural-loop membership per restart
 	// header (#643), derived lazily on the first loop restart. See
 	// engine_restart_scope.go.
@@ -168,7 +169,6 @@ func (e *Engine) Run(ctx context.Context) (result *EngineResult, runErr error) {
 	e.emit(PipelineEvent{
 		Type:      EventPipelineStarted,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		Message:   "pipeline started",
 		Snapshot:  e.buildRunSnapshot(s),
 	})
@@ -415,7 +415,6 @@ func (e *Engine) replayMemoizedNode(ctx context.Context, s *runState, currentNod
 	e.emit(PipelineEvent{
 		Type:      EventNodeMemoReplayed,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    currentNodeID,
 		Message:   fmt.Sprintf("memoize: replayed prior successful outcome for node %q", currentNodeID),
 	})
@@ -625,7 +624,6 @@ func (e *Engine) recordOverrideIfPresent(s *runState, currentNodeID string, next
 	e.emit(PipelineEvent{
 		Type:      EventValidationOverridden,
 		Timestamp: detail.Timestamp,
-		RunID:     s.runID,
 		NodeID:    currentNodeID,
 		Message:   fmt.Sprintf("validation override at %q via label %q (actor=%s)", currentNodeID, next.Label, detail.Actor),
 		Override:  &detail,
@@ -733,7 +731,6 @@ func (e *Engine) strictFailureFallback(s *runState, node *Node, traceEntry *Trac
 		e.emit(PipelineEvent{
 			Type:      EventWarning,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    node.ID,
 			Message:   fmt.Sprintf("could not preserve uncommitted work for node %q before routing to fallback %q: %v", node.ID, fb, preserveErr),
 		})
@@ -757,7 +754,6 @@ func (e *Engine) strictFailureFallback(s *runState, node *Node, traceEntry *Trac
 	e.emit(PipelineEvent{
 		Type:      EventStageFailed,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    node.ID,
 		Message:   fmt.Sprintf("node %q failed with no failure edge, routing to fallback %q", node.ID, fb),
 		Err:       failureReasonErr(s),
@@ -786,11 +782,15 @@ func (e *Engine) handleCompletedTarget(s *runState, nextTo string, traceEntry *T
 	return loopResult{action: loopContinue, nextNodeID: nextTo}
 }
 
-// emit sends a pipeline event to the configured handler. The configured
-// bundle identity (via WithBundleIdentity) is stamped onto every event
-// before forwarding, so downstream handlers (notably the JSONL activity
-// log writer) see provenance on every line.
+// emit sends a pipeline event to the configured handler. The active run id
+// (set in initRunState) and the configured bundle identity (via
+// WithBundleIdentity) are stamped onto every event that lacks them before
+// forwarding, so downstream handlers (notably the JSONL activity log writer)
+// see run and bundle provenance on every line.
 func (e *Engine) emit(evt PipelineEvent) {
+	if evt.RunID == "" {
+		evt.RunID = e.runID
+	}
 	if evt.BundleIdentity == "" {
 		evt.BundleIdentity = e.bundleIdentity
 	}

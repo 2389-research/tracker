@@ -17,7 +17,7 @@ const EdgePriorityOther = "other"
 
 // selectEdge picks the best outgoing edge using priority: condition > preferred label > suggested IDs > weight > lexical,
 // and finally the graph's section-level `else ->` default (#649) when the node has no unconditional edge of its own.
-// runID is stamped on every emitted decision/fallthrough event so activity.jsonl consumers can group every line by run.
+// Emitted decision/fallthrough events are stamped with the engine's run id by Engine.emit (#821).
 func (e *Engine) selectEdge(runID string, edges []*Edge, pctx *PipelineContext) (*Edge, error) {
 	ctxSnap := e.routingContextSnapshot(pctx)
 
@@ -93,7 +93,6 @@ func (e *Engine) emitFallthroughIfNeeded(runID string, selected *Edge, priority 
 	e.emit(PipelineEvent{
 		Type:      EventConditionalFallthrough,
 		Timestamp: time.Now(),
-		RunID:     runID,
 		NodeID:    selected.From,
 		Message:   fallthroughMessage(selected, priority, len(conditionsTried)),
 		Decision: &DecisionDetail{
@@ -158,7 +157,6 @@ func (e *Engine) evaluateEdgeCondition(runID string, edge *Edge, pctx *PipelineC
 	e.emit(PipelineEvent{
 		Type:      EventDecisionCondition,
 		Timestamp: time.Now(),
-		RunID:     runID,
 		NodeID:    edge.From,
 		Message:   fmt.Sprintf("condition %q on edge %s->%s evaluated to %v", edge.Condition, edge.From, edge.To, match),
 		Decision: &DecisionDetail{
@@ -264,7 +262,6 @@ func (e *Engine) selectUnmatchedFreeform(runID string, edges []*Edge, conditions
 		e.emit(PipelineEvent{
 			Type:      EventConditionalFallthrough,
 			Timestamp: time.Now(),
-			RunID:     runID,
 			NodeID:    from,
 			Message:   fmt.Sprintf("conditional fallthrough on node %q: freeform reply matched no label; routed by edge labeled %q -> %q", from, "other", edge.To),
 			Decision: &DecisionDetail{
@@ -281,7 +278,6 @@ func (e *Engine) selectUnmatchedFreeform(runID string, edges []*Edge, conditions
 	e.emit(PipelineEvent{
 		Type:      EventConditionalFallthrough,
 		Timestamp: time.Now(),
-		RunID:     runID,
 		NodeID:    from,
 		Message:   msg,
 		Decision: &DecisionDetail{
@@ -375,7 +371,6 @@ func (e *Engine) selectByWeight(runID string, edges []*Edge, pctx *PipelineConte
 		e.emit(PipelineEvent{
 			Type:      EventEdgeTiebreaker,
 			Timestamp: time.Now(),
-			RunID:     runID,
 			NodeID:    unconditional[0].From,
 			Message:   fmt.Sprintf("lexical tiebreaker used: %d unconditional edges from %q with equal weight; selected %q", len(unconditional), unconditional[0].From, unconditional[0].To),
 		})
@@ -423,7 +418,6 @@ func (e *Engine) emitEdgeSelected(runID string, edge *Edge, priority string, ctx
 	e.emit(PipelineEvent{
 		Type:      EventDecisionEdge,
 		Timestamp: time.Now(),
-		RunID:     runID,
 		NodeID:    edge.From,
 		Message:   fmt.Sprintf("edge selected %s->%s via %s", edge.From, edge.To, priority),
 		Decision: &DecisionDetail{

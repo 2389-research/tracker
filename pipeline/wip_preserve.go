@@ -41,19 +41,19 @@ func (e *Engine) preserveWorkingTreeWIP(s *runState, nodeID string) {
 	ref, ok, err := snapshotWorkingTree(e.workDir, s.runID, nodeID)
 	switch {
 	case err != nil:
-		e.emitWIP(s.runID, nodeID, fmt.Sprintf(
+		e.emitWIP(nodeID, fmt.Sprintf(
 			"couldn't snapshot in-flight work for failed node %q: %v — the work still remains in your working tree.", nodeID, err))
 	case !ok:
 		// Clean tree — nothing uncommitted to preserve; say nothing.
 	default:
-		e.emitWIP(s.runID, nodeID, fmt.Sprintf(
+		e.emitWIP(nodeID, fmt.Sprintf(
 			"preserved in-flight changes from failed node %q — your working tree is untouched, and a snapshot is saved at %s (inspect with `git -C %s show %s`, restore with `git -C %s checkout %s -- .`).",
 			nodeID, ref, e.workDir, ref, e.workDir, ref))
 	}
 }
 
-func (e *Engine) emitWIP(runID, nodeID, msg string) {
-	e.emit(PipelineEvent{Type: EventWarning, Timestamp: time.Now(), RunID: runID, NodeID: nodeID, Message: msg})
+func (e *Engine) emitWIP(nodeID, msg string) {
+	e.emit(PipelineEvent{Type: EventWarning, Timestamp: time.Now(), NodeID: nodeID, Message: msg})
 }
 
 // snapshotWorkingTree writes a commit capturing the whole working tree into

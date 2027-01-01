@@ -29,7 +29,6 @@ func (e *Engine) recordHandlerError(s *runState, nodeID string, traceEntry *Trac
 	e.emit(PipelineEvent{
 		Type:      EventStageFailed,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    nodeID,
 		Message:   fmt.Sprintf("handler error at node %q", nodeID),
 		Err:       err,

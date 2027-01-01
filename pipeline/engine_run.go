@@ -28,7 +28,6 @@ func (e *Engine) emitGitCommit(s *runState, nodeID string, traceEntry *TraceEntr
 		e.emit(PipelineEvent{
 			Type:      EventWarning,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    nodeID,
 			Message:   fmt.Sprintf("git commit failed for node %q: %v", nodeID, err),
 		})
@@ -81,7 +80,6 @@ func (e *Engine) commitWIPBeforeRouting(s *runState, nodeID string, traceEntry *
 		e.emit(PipelineEvent{
 			Type:      EventWarning,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    nodeID,
 			Message:   fmt.Sprintf("WIP commit failed for node %q (work may be unpreserved): %v", nodeID, err),
 		})
@@ -111,7 +109,6 @@ func (e *Engine) escalateWorkPreserve(s *runState, nodeID string, preserveErr er
 	e.emit(PipelineEvent{
 		Type:      EventWorkPreserveFailed,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    nodeID,
 		Message:   fmt.Sprintf("FATAL: could not preserve uncommitted work for failed node %q — artifact git repository unavailable and recovery failed: %v", nodeID, preserveErr),
 	})
@@ -134,7 +131,6 @@ func (e *Engine) recordWIPRef(s *runState, nodeID, ref string, traceEntry *Trace
 	e.emit(PipelineEvent{
 		Type:      EventWarning,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    nodeID,
 		Message:   fmt.Sprintf("preserved uncommitted work for failed node %q to recoverable ref %s", nodeID, ref),
 	})
@@ -155,7 +151,6 @@ func (e *Engine) saveCheckpointWithTag(cp *Checkpoint, pctx *PipelineContext, ru
 		e.emit(PipelineEvent{
 			Type:      EventWarning,
 			Timestamp: time.Now(),
-			RunID:     runID,
 			NodeID:    nodeID,
 			Message:   fmt.Sprintf("git tag failed for checkpoint at node %q: %v", nodeID, err),
 		})
@@ -178,7 +173,6 @@ func (e *Engine) emitCostUpdate(s *runState, nodeID string) {
 	e.emit(PipelineEvent{
 		Type:      EventCostUpdated,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    nodeID,
 		Cost: &CostSnapshot{
 			TotalTokens:    summary.TotalTokens,
@@ -313,6 +307,9 @@ func (e *Engine) initRunState(ctx context.Context) (*runState, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Publish the resolved run id (resume may keep a checkpoint's id) so
+	// Engine.emit can stamp it onto every event emitted during this run.
+	e.runID = runID
 	if err := e.validateResumePolicy(cp); err != nil {
 		return nil, err
 	}
@@ -369,7 +366,6 @@ func (e *Engine) initGitRepo(runID string) *gitArtifactRepo {
 		e.emit(PipelineEvent{
 			Type:      EventWarning,
 			Timestamp: time.Now(),
-			RunID:     runID,
 			Message:   fmt.Sprintf("git artifact init failed (continuing without git tracking): %v", err),
 		})
 		return nil
@@ -431,7 +427,6 @@ func (e *Engine) resumeSkipNode(s *runState, currentNodeID string, resumeVisited
 	e.emit(PipelineEvent{
 		Type:      EventStageCompleted,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    currentNodeID,
 		Message:   "previously completed (resumed)",
 	})
@@ -497,7 +492,6 @@ func (e *Engine) executeNode(ctx context.Context, s *runState, currentNodeID str
 	e.emit(PipelineEvent{
 		Type:      EventStageStarted,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    currentNodeID, NodeKind: execNode.Handler, AttemptNo: s.cp.RetryCount(currentNodeID) + 1,
 		Message: fmt.Sprintf("executing node %q", currentNodeID),
 	})
@@ -601,7 +595,6 @@ func (e *Engine) applyOutcome(s *runState, currentNodeID string, outcome *Outcom
 	e.emit(PipelineEvent{
 		Type:      EventDecisionOutcome,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    currentNodeID,
 		Message:   fmt.Sprintf("node %q outcome: %s", currentNodeID, outcome.Status),
 		Decision:  detail,
@@ -678,7 +671,6 @@ func (e *Engine) handleRetryWithinBudget(ctx context.Context, s *runState, curre
 	e.emit(PipelineEvent{
 		Type:      EventStageRetrying,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    currentNodeID, NodeKind: execNode.Handler, AttemptNo: s.cp.RetryCount(currentNodeID),
 		Message: fmt.Sprintf("retrying node %q (attempt %d/%d, policy=%s)", currentNodeID, s.cp.RetryCount(currentNodeID), policy.MaxRetries, policy.Name),
 	})
@@ -745,7 +737,6 @@ func (e *Engine) handleRetryExhausted(s *runState, currentNodeID string, execNod
 			e.emit(PipelineEvent{
 				Type:      EventWarning,
 				Timestamp: time.Now(),
-				RunID:     s.runID,
 				NodeID:    currentNodeID,
 				Message:   fmt.Sprintf("could not preserve uncommitted work for node %q before routing to %q: %v", currentNodeID, fallback, preserveErr),
 			})
@@ -780,7 +771,6 @@ func (e *Engine) handleRetryExhausted(s *runState, currentNodeID string, execNod
 	e.emit(PipelineEvent{
 		Type:      EventStageFailed,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    currentNodeID,
 		Message:   failMsg,
 	})
@@ -799,7 +789,6 @@ func (e *Engine) handleOutcomeStatus(s *runState, currentNodeID string, status T
 		e.emit(PipelineEvent{
 			Type:      EventStageFailed,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    currentNodeID,
 			Message:   fmt.Sprintf("node %q failed", currentNodeID),
 			Err:       failureReasonErr(s),
@@ -810,7 +799,6 @@ func (e *Engine) handleOutcomeStatus(s *runState, currentNodeID string, status T
 		e.emit(PipelineEvent{
 			Type:      EventStageCompleted,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    currentNodeID,
 			Message:   fmt.Sprintf("node %q completed", currentNodeID),
 		})
@@ -820,7 +808,6 @@ func (e *Engine) handleOutcomeStatus(s *runState, currentNodeID string, status T
 		e.emit(PipelineEvent{
 			Type:      EventStageFailed,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    currentNodeID,
 			Message:   fmt.Sprintf("node %q returned unknown outcome status %q; treating as failure", currentNodeID, status),
 		})
@@ -845,7 +832,6 @@ func (e *Engine) emitGoalGateExhausted(s *runState, gateNodeID string) {
 	e.emit(PipelineEvent{
 		Type:      EventStageFailed,
 		Timestamp: time.Now(),
-		RunID:     s.runID,
 		NodeID:    gateNodeID,
 		Message:   msg,
 	})
@@ -865,7 +851,6 @@ func (e *Engine) handleExitNode(s *runState, currentNodeID string, outcomeStatus
 		e.emit(PipelineEvent{
 			Type:      EventStageFailed,
 			Timestamp: time.Now(),
-			RunID:     s.runID,
 			NodeID:    gateNodeID,
 			Message: fmt.Sprintf("goal-gate retries exhausted for %q after %d attempts, routing to fallback %q",
 				gateNodeID, s.cp.RetryCount(gateNodeID), target),
