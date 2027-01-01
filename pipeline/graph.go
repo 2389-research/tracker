@@ -217,10 +217,11 @@ func PrepareForExecution(g *Graph) (*Graph, error) {
 	return clone, nil
 }
 
-// cloneForExecution deep-clones g and rebuilds its adjacency indexes from Edges.
-// The returned clone is not yet finalized (PrepareForExecution sets the flag
-// after the final invariants pass).
-func (g *Graph) cloneForExecution() *Graph {
+// Clone deep-copies g: nodes, edges, attrs, and slices are independent copies,
+// and the adjacency indexes are rebuilt from Edges. It is the single Graph
+// clone implementation (#819) — every execution/param-injection clone goes
+// through it, so a new Graph field cannot be dropped by one call site only.
+func (g *Graph) Clone() *Graph {
 	clone := &Graph{
 		Name:            g.Name,
 		Nodes:           make(map[string]*Node, len(g.Nodes)),
@@ -235,6 +236,7 @@ func (g *Graph) cloneForExecution() *Graph {
 		LintWarnings:    append([]string(nil), g.LintWarnings...),
 		outgoing:        make(map[string][]*Edge),
 		incoming:        make(map[string][]*Edge),
+		finalized:       g.finalized,
 	}
 	for id, n := range g.Nodes {
 		clone.Nodes[id] = &Node{
@@ -258,6 +260,14 @@ func (g *Graph) cloneForExecution() *Graph {
 			Attrs:     copyStringMap(e.Attrs),
 		})
 	}
+	return clone
+}
+
+// cloneForExecution deep-clones g via Clone and returns an unfinalized copy
+// (PrepareForExecution sets the finalized flag after the final invariants pass).
+func (g *Graph) cloneForExecution() *Graph {
+	clone := g.Clone()
+	clone.finalized = false
 	return clone
 }
 
