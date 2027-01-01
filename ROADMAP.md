@@ -37,8 +37,6 @@ relay their human gates, without a TTY.
   false-positive gate) in `build_product`'s review loop.
 - **#490 / #353** — verification costs about as much as implementation;
   one reviewer burned 32% of a run. Dedup and cap the review fan-out.
-  (#807 — the `build_product` review fan-in 3-of-3 quorum question — is the
-  concrete follow-up.)
 - **#281** — `writable_paths` per-OS enforcement on macOS (Sandbox) /
   FreeBSD (Capsicum). (#280 — the file-scoped glob + bash refusal — shipped
   in v0.84.0.)
