@@ -43,69 +43,20 @@ jobs:
       # No separate dippin install: the Dippin gate (make lint / make doctor)
       # runs `go run ...@<version from go.mod>`, the single version authority.
 
-      - name: Format check
-        run: make fmt-check
+      # The gate list lives in the Makefile's `ci:` target (fmt-check, vet,
+      # build, Windows build smoke, tests, race, coverage, gate contract
+      # fixtures, lint, dippin-test, doctor, tools-jail-check, docs-check,
+      # shell-check, complexity, binary verification). CI calls it instead of
+      # hand-keeping a second list (#838): a gate added to `make ci` runs here.
+      - name: All gates (make ci)
+        run: make ci
 
-      - name: Vet
-        run: make vet
-
-      - name: Build
-        run: make build
-
-      # Cross-compile smoke test for Windows (#661). Scoped to ./agent/... — the
-      # package whose verify-after-edit loop is now Windows-portable. The full
-      # `GOOS=windows go build ./...` does not yet pass: porting the agent exec
-      # core (agent/exec/local.go and the pipeline/handlers backends) to Windows
-      # is tracked as a follow-up. This step guards the ./agent/... fix from
-      # regressing.
-      - name: Windows build smoke (agent)
-        run: GOOS=windows GOARCH=amd64 go build ./agent/...
-
-      - name: Tests
-        run: make test-short
-
-      - name: Race detector
-        run: make test-race
-
-      - name: Coverage
-        run: make coverage
-
-      - name: Dippin gate contract
-        run: bash scripts/dippin/gate_test.sh
-
-      - name: Dippin lint
-        run: make lint
-
-      - name: Dippin scenario suites
-        run: make dippin-test
-
-      - name: Dippin doctor
-        run: make doctor
-
-      - name: Agent-tool jail lint
-        run: make tools-jail-check
-
-      - name: Docs drift gate (CLI commands documented)
-        run: make docs-check
-
-      - name: Shell gate contract
-        run: bash scripts/shell/gate_test.sh
-
-      - name: Shell hygiene gate (no pipes into early-exiting consumers under pipefail)
-        run: make shell-check
-
-      - name: Complexity gate
-        run: bash scripts/complexity/gate.sh gate
-
+      # PR-only: compares the committed complexity baseline against the base
+      # revision's baseline. Kept in CI because it needs the PR base sha; new
+      # entries for files the base excluded from scope are allowed (#838).
       - name: Complexity baseline may only shrink
         if: github.event_name == 'pull_request'
         run: bash scripts/complexity/gate.sh baseline-shrinks "${{ github.event.pull_request.base.sha }}"
-
-      - name: Verify tracker binary
-        run: ./bin/tracker --help
-
-      - name: Verify tracker-conformance binary
-        run: ./bin/tracker-conformance list-handlers | grep -F stack.manager_loop
 
       - name: Upload binary artifacts
         uses: actions/upload-artifact@v7

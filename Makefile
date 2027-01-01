@@ -3,7 +3,7 @@
 
 .PHONY: build test test-race test-short test-scripts lint dippin-test fmt fmt-check vet coverage \
         doctor complexity complexity-update complexity-report docs-check shell-check gen-models gen-activity-schema ci install clean setup-hooks \
-        tools-jail-check
+        tools-jail-check gate-tests windows-build-smoke verify-binaries
 
 GOCACHE ?= $(CURDIR)/.gocache
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -38,11 +38,13 @@ clean:
 
 # ─── Quality Gates ───────────────────────────────────────
 
-# Lists, NUL-separated, the Go files the format targets own. gofmt walks every
-# directory, so this prunes the gitignored local trees the complexity gate also
-# skips (.claude/, .scratch/, .worktrees/): they hold experiments and other
-# agents' worktrees, which neither target may read or rewrite.
-LIST_GO_FILES = find . \( -path ./.claude -o -path ./.scratch -o -path ./.worktrees \) -prune -o -type f -name '*.go' -print0
+# The Go-file scope lives in one place: scripts/complexity/gate.sh. It owns
+# list_go_files() (prunes local/generated trees) and list_files() (production
+# only); the format targets, complexity-report, and the complexity gate all read
+# it, so no target can drift onto a different file set (#838).
+# LIST_GO_FILES is NUL-separated for xargs -0; PROD_GO_FILES is newline-separated.
+LIST_GO_FILES = bash scripts/complexity/gate.sh files0
+PROD_GO_FILES = bash scripts/complexity/gate.sh prod-files
 
 fmt:
 	$(LIST_GO_FILES) | xargs -0 gofmt -w
@@ -139,23 +141,26 @@ complexity-report:
 	@echo "═══ Complexity Report ═══"
 	@echo ""
 	@echo "--- Top 10 cyclomatic complexity (production code) ---"
-	@gocyclo -top 10 . 2>&1 | grep -v '_test.go' | grep -v -e '/.worktrees/' -e '/.claude/' | head -10
+	@gocyclo -top 10 $$($(PROD_GO_FILES)) 2>&1 | head -10
 	@echo ""
 	@echo "--- Top 10 cognitive complexity (production code) ---"
-	@gocognit -top 10 . 2>&1 | grep -v '_test.go' | grep -v -e '/.worktrees/' -e '/.claude/' | head -10
+	@gocognit -top 10 $$($(PROD_GO_FILES)) 2>&1 | head -10
 	@echo ""
-	@echo "--- Files over $(FILE_MAX_LINES) lines (production code) ---"
-	@for f in $$(find . -name '*.go' -not -name '*_test.go' -not -path './vendor/*' -not -path './cmd/tracker-conformance/*' -not -path './.worktrees/*' -not -path './.claude/*'); do \
-		LINES=$$(wc -l < "$$f" | tr -d ' '); \
+	@echo "--- Files over $(FILE_MAX_LINES) code lines (production code) ---"
+	@for f in $$($(PROD_GO_FILES)); do \
+		LINES=$$(bash scripts/complexity/gate.sh code-lines "$$f"); \
 		if [ "$$LINES" -gt $(FILE_MAX_LINES) ]; then \
 			printf "  %6d  %s\n" "$$LINES" "$$f"; \
 		fi; \
 	done | sort -rn
 	@echo ""
 	@echo "--- Summary ---"
-	@echo "  Cyclomatic > $(CYCLO_MAX):  $$(gocyclo -over $(CYCLO_MAX) . 2>&1 | grep -v '_test.go' | grep -v -e '/.worktrees/' -e '/.claude/' | wc -l | tr -d ' ') functions"
-	@echo "  Cognitive > $(COGNITIVE_MAX): $$(gocognit -over $(COGNITIVE_MAX) . 2>&1 | grep -v '_test.go' | grep -v -e '/.worktrees/' -e '/.claude/' | wc -l | tr -d ' ') functions"
-	@echo "  Files > $(FILE_MAX_LINES) LOC:  $$(find . -name '*.go' -not -name '*_test.go' -not -path './vendor/*' -not -path './cmd/tracker-conformance/*' -not -path './.worktrees/*' -not -path './.claude/*' -exec sh -c 'test $$(wc -l < "$$1" | tr -d " ") -gt $(FILE_MAX_LINES) && echo 1' _ {} \; | wc -l | tr -d ' ') files"
+	@echo "  Cyclomatic > $(CYCLO_MAX):  $$(gocyclo -over $(CYCLO_MAX) $$($(PROD_GO_FILES)) 2>&1 | wc -l | tr -d ' ') functions"
+	@echo "  Cognitive > $(COGNITIVE_MAX): $$(gocognit -over $(COGNITIVE_MAX) $$($(PROD_GO_FILES)) 2>&1 | wc -l | tr -d ' ') functions"
+	@echo "  Files > $(FILE_MAX_LINES) LOC:  $$(for f in $$($(PROD_GO_FILES)); do \
+		N=$$(bash scripts/complexity/gate.sh code-lines "$$f"); \
+		[ "$$N" -gt $(FILE_MAX_LINES) ] && echo 1; \
+	done | wc -l | tr -d ' ') files"
 
 # ─── Lint ────────────────────────────────────────────────
 
@@ -205,7 +210,30 @@ tools-jail-check:
 
 # ─── CI (all gates in sequence) ──────────────────────────
 
-ci: fmt-check vet build test-short test-race coverage lint dippin-test doctor complexity docs-check shell-check tools-jail-check
+# Contract fixtures for every scripts/*/gate.sh. One loop over the glob so a new
+# gate cannot ship without its gate_test.sh and CI never needs a matching edit
+# (#838). Fails closed when the glob matches nothing.
+gate-tests:
+	@set -e; found=0; for t in scripts/*/gate_test.sh; do \
+		[ -f "$$t" ] || continue; \
+		found=1; echo "== $$t"; bash "$$t"; \
+	done; \
+	if [ "$$found" -eq 0 ]; then echo "FATAL: no scripts/*/gate_test.sh found" >&2; exit 1; fi
+
+# Cross-compile smoke test for Windows (#661). Scoped to ./agent/... — the
+# package whose verify-after-edit loop is now Windows-portable; the full
+# `GOOS=windows go build ./...` is tracked as a follow-up (#661, ci.yml).
+windows-build-smoke:
+	GOOS=windows GOARCH=amd64 go build ./agent/...
+
+verify-binaries:
+	./bin/tracker --help
+	./bin/tracker-conformance list-handlers | grep -F stack.manager_loop
+
+# One gate list, shared by local `make ci` and .github/workflows/ci.yml (which
+# calls this target). CI adds only the PR-only baseline-shrinks comparison and
+# artifact upload; the gates themselves are defined here and nowhere else.
+ci: fmt-check vet build windows-build-smoke test-short test-race coverage gate-tests lint dippin-test doctor tools-jail-check docs-check shell-check complexity verify-binaries
 	@echo ""
 	@echo "═══ All CI gates passed ═══"
 
