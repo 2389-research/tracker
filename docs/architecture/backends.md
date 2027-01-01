@@ -125,7 +125,7 @@ Failing to construct an `llm.Client` is **non-fatal** in two cases, because no n
 - the global `--backend` is `claude-code` or `acp` (any client error), or
 - `pipeline.ComputeBackendNeeds` finds no agent node — subgraph children included — that resolves to the native backend, i.e. every agent node is `backend: auto`, `claude-code` or `acp`. Only "no providers configured" (`llm.ErrNoProviders`) is deferred here; any other client error (an invalid `TRACKER_OPENAI_AUTH`, a bad gateway kind) still fails construction.
 
-The library (`resolveCompleter`, `tracker_client_needs.go`) and the CLI (`resolveLLMClient`, `cmd/tracker/llm_client_needs.go`) apply the same rule. A later node that does need native without a client produces the actionable error above.
+The library owns the rule (`resolveCompleter` / `toleratesMissingClient`, `tracker_client_needs.go`). The CLI builds a client early only to print the headless `note:` line and to have one for a native autopilot interviewer; it leaves `Config.LLMClient` nil when that early build fails and lets the library decide whether the run can start (a reject maps through `engineStartError` to the `no LLM providers configured` hint). A later node that does need native without a client produces the actionable error above.
 
 ### `backend: auto`
 
