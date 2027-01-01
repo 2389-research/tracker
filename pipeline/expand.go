@@ -367,19 +367,14 @@ func ParseSubgraphParams(paramsStr string) map[string]string {
 
 // InjectParamsIntoGraph creates a new graph with variable expansion applied to all
 // node attributes. This is used by the subgraph handler to inject params before execution.
+// It clones via Graph.Clone so every Graph field (Inputs, ElseTarget,
+// LintWarnings, …) survives the injection copy (#819); param injection only
+// rewrites node attribute values, never the graph's structure.
 func InjectParamsIntoGraph(g *Graph, params map[string]string) (*Graph, error) {
-	clone := &Graph{
-		Name:      g.Name,
-		Nodes:     make(map[string]*Node, len(g.Nodes)),
-		Edges:     make([]*Edge, 0, len(g.Edges)),
-		Attrs:     copyStringMap(g.Attrs),
-		NodeOrder: append([]string(nil), g.NodeOrder...),
-		StartNode: g.StartNode,
-		ExitNode:  g.ExitNode,
-		// Param injection only rewrites attribute values; the dippin
-		// shape-level validation verdict still applies to the clone.
-		DippinValidated: g.DippinValidated,
-	}
+	clone := g.Clone()
+	// The returned graph is handed to callers that may add nodes/edges (base
+	// built a fresh unfinalized graph): never hand back a frozen clone.
+	clone.finalized = false
 
 	for id, node := range g.Nodes {
 		cloned, err := cloneNodeWithExpansion(id, node, params, g.Attrs)
@@ -387,19 +382,6 @@ func InjectParamsIntoGraph(g *Graph, params map[string]string) (*Graph, error) {
 			return nil, err
 		}
 		clone.Nodes[id] = cloned
-	}
-
-	// AddEdge (not a bare append) so the clone's adjacency indexes are built.
-	for _, e := range g.Edges {
-		clone.AddEdge(&Edge{
-			From:      e.From,
-			To:        e.To,
-			Label:     e.Label,
-			Choice:    e.Choice,
-			Condition: e.Condition,
-			Override:  e.Override,
-			Attrs:     copyStringMap(e.Attrs),
-		})
 	}
 
 	return clone, nil

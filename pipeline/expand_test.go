@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -868,5 +869,97 @@ func TestInjectParamsIntoGraphPreservesValidationAndIndexes(t *testing.T) {
 	}
 	if clone.Edges[0] == g.Edges[0] {
 		t.Error("clone shares edge pointers with source graph")
+	}
+}
+
+// TestInjectParamsIntoGraph_PreservesInputsElseTargetLintWarnings pins #819: the
+// subgraph param-injection clone must carry every Graph field through to
+// PrepareForExecution, including the section-level else target and the inputs
+// signature that the subgraph handler validates after injection.
+func TestInjectParamsIntoGraph_PreservesInputsElseTargetLintWarnings(t *testing.T) {
+	g := NewGraph("sub")
+	g.AddNode(&Node{ID: "a", Shape: "box"})
+	g.AddNode(&Node{ID: "b", Shape: "box"})
+	g.AddNode(&Node{ID: "c", Shape: "box"})
+	g.AddEdge(&Edge{From: "a", To: "b", Condition: "ctx.outcome = success"})
+	g.AddEdge(&Edge{From: "a", To: "c", Condition: "ctx.outcome = fail"})
+	g.Inputs = []InputSpec{{Name: "req", Kind: InputText, Required: true}}
+	g.ElseTarget = "c"
+	g.LintWarnings = []string{"warning[DIP100]: sample"}
+
+	clone, err := InjectParamsIntoGraph(g, map[string]string{})
+	if err != nil {
+		t.Fatalf("InjectParamsIntoGraph: %v", err)
+	}
+	if clone.ElseTarget != "c" {
+		t.Errorf("clone ElseTarget = %q, want c", clone.ElseTarget)
+	}
+	if len(clone.Inputs) != 1 || clone.Inputs[0].Name != "req" || !clone.Inputs[0].Required {
+		t.Errorf("clone Inputs = %+v, want the declared req input", clone.Inputs)
+	}
+	if len(clone.LintWarnings) != 1 || clone.LintWarnings[0] != "warning[DIP100]: sample" {
+		t.Errorf("clone LintWarnings = %v, want the source warnings", clone.LintWarnings)
+	}
+
+	exec, err := PrepareForExecution(clone)
+	if err != nil {
+		t.Fatalf("PrepareForExecution: %v", err)
+	}
+	if exec.ElseTarget != "c" {
+		t.Errorf("execution clone ElseTarget = %q, want c", exec.ElseTarget)
+	}
+	if target, ok := exec.ElseRoute("a"); !ok || target != "c" {
+		t.Errorf("execution clone ElseRoute(a) = %q, %v; want c, true", target, ok)
+	}
+}
+
+// TestSubgraphChild_ElseTargetRoutesAtRuntime pins #819 at run time: a child
+// subgraph that declares `else ->` still routes through that target after
+// InjectParamsIntoGraph (subgraph.go injectSubgraphParams) clones the graph.
+func TestSubgraphChild_ElseTargetRoutesAtRuntime(t *testing.T) {
+	child, _ := loadElseFixture(t)
+
+	var visited []string
+	outcomes := map[string]Outcome{"Classify": markerOutcome("weird")}
+	reg := NewHandlerRegistry()
+	for _, name := range []string{"start", "exit", "codergen", "wait.human", "conditional", "parallel", "parallel.fan_in", "tool"} {
+		n := name
+		reg.Register(&testHandler{name: n, executeFn: func(ctx context.Context, node *Node, pctx *PipelineContext) (Outcome, error) {
+			visited = append(visited, node.ID)
+			if o, ok := outcomes[node.ID]; ok {
+				return o, nil
+			}
+			return Outcome{Status: OutcomeSuccess}, nil
+		}})
+	}
+	reg.Register(&testHandler{
+		name: "subgraph",
+		executeFn: NewSubgraphHandler(
+			map[string]*Graph{"child": child},
+			reg, nil, nil,
+		).Execute,
+	})
+
+	parent := NewGraph("parent")
+	parent.AddNode(&Node{ID: "s", Shape: "Mdiamond"})
+	parent.AddNode(&Node{ID: "sg", Shape: "tab", Attrs: map[string]string{"subgraph_ref": "child"}})
+	parent.AddNode(&Node{ID: "e", Shape: "Msquare"})
+	parent.AddEdge(&Edge{From: "s", To: "sg"})
+	parent.AddEdge(&Edge{From: "sg", To: "e"})
+
+	if _, err := NewEngine(parent, reg).Run(context.Background()); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	var childPath []string
+	for _, id := range visited {
+		switch id {
+		case "Setup", "Classify", "Passthrough", "Fallback", "Done":
+			childPath = append(childPath, id)
+		}
+	}
+	want := []string{"Setup", "Classify", "Fallback", "Done"}
+	if strings.Join(childPath, ",") != strings.Join(want, ",") {
+		t.Errorf("subgraph child path = %v, want %v (else -> Fallback route lost)", childPath, want)
 	}
 }
