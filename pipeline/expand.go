@@ -372,6 +372,9 @@ func ParseSubgraphParams(paramsStr string) map[string]string {
 // rewrites node attribute values, never the graph's structure.
 func InjectParamsIntoGraph(g *Graph, params map[string]string) (*Graph, error) {
 	clone := g.Clone()
+	// The returned graph is handed to callers that may add nodes/edges (base
+	// built a fresh unfinalized graph): never hand back a frozen clone.
+	clone.finalized = false
 
 	for id, node := range g.Nodes {
 		cloned, err := cloneNodeWithExpansion(id, node, params, g.Attrs)
