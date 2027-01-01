@@ -15,6 +15,14 @@ interleaved with harness internals.
 
 ### Changed
 
+- **`build_product` review fan-in stays `all` (3-of-3) — #807 decided, no
+  change.** `CheckReviewsComplete` deliberately requires all three reviewer
+  reports (#313: a 2-of-3 quorum would proceed with the adversarial lane
+  absent), a transient 429/503 is already retried by the LLM retry middleware
+  (3 retries, `Retry-After` honoured), and a genuine lane failure opens the
+  `EscalateVerification` gate. ROADMAP.md and the site roadmap drop the open
+  #807 note.
+
 - **`run.json` now carries the run's redacted `--param` values (#804).**
   `Config.Capture` (and the CLI capture path) wrote the spec artifacts, but
   `spec.params` in `run.json` was always empty: `finalizeCapture` discarded the
