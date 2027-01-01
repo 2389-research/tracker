@@ -467,7 +467,7 @@ func (h *ManagerLoopHandler) resolveChildGraph(nodeID string, cfg managerLoopCon
 	}
 	childRegistry := h.registry
 	if h.registryFactory != nil {
-		childRegistry = h.registryFactory(childGraph, nodeID)
+		childRegistry = h.registryFactory(childGraph, nodeID, "")
 	}
 	// Defensive: if both registry and factory are nil we'd pass a nil
 	// registry to NewEngine and panic on the first handler lookup.

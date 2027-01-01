@@ -13,6 +13,20 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+### Added
+
+- **A `subgraph` node's `working_dir` scopes its child engine (#814, #420
+  phase 1).** `SubgraphHandler` previously ignored a `working_dir` on the
+  subgraph node, so every node in the child engine resolved against the
+  parent run workdir and a parallel subgraph slot could not build in its own
+  git worktree. Now a non-empty `working_dir` (including one that arrives via
+  a parallel node's `branch.N.working_dir` override) is validated with the
+  same rules as a tool node's `working_dir` and passed to the child registry:
+  the child codergen handler's `workingDir` and the child tool environment
+  root are both re-rooted there. Relative paths resolve under the parent run
+  workdir like a codergen node's `working_dir`; absolute paths stay as-is.
+  Absent or empty leaves existing subgraph behavior unchanged.
+
 ### Changed
 
 - **`build_product` review fan-in stays `all` (3-of-3) — #807 decided, no

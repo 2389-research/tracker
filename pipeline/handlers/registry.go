@@ -200,9 +200,10 @@ func WithToolHandlerConfig(cfg ToolHandlerConfig) RegistryOption {
 // NewRegistryFactory returns a RegistryFactory that creates child registries
 // with event handlers scoped to the parent node ID. This enables subgraph nodes
 // to emit events that are namespaced (e.g., "SubgraphNode/ChildAgent") so the
-// TUI can distinguish events from nested pipelines.
+// TUI can distinguish events from nested pipelines. A non-empty workingDir
+// scopes the child registry's codergen workingDir and tool env root (#814).
 func NewRegistryFactory(opts ...RegistryOption) pipeline.RegistryFactory {
-	return func(childGraph *pipeline.Graph, parentNodeID string) *pipeline.HandlerRegistry {
+	return func(childGraph *pipeline.Graph, parentNodeID string, workingDir string) *pipeline.HandlerRegistry {
 		// Build a config from the original options to extract event handlers.
 		parentCfg := &registryConfig{}
 		for _, opt := range opts {
@@ -212,6 +213,7 @@ func NewRegistryFactory(opts ...RegistryOption) pipeline.RegistryFactory {
 		// Create scoped options: wrap agent events with node namespacing.
 		scopedOpts := make([]RegistryOption, len(opts))
 		copy(scopedOpts, opts)
+		scopedOpts = appendWorkingDirScope(scopedOpts, parentCfg, workingDir)
 
 		if parentCfg.agentEvents != nil {
 			scopedOpts = append(scopedOpts, WithAgentEventHandler(

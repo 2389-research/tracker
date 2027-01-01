@@ -24,6 +24,7 @@ Use subgraphs for:
 |-----------|------|---------|----------|
 | `subgraph_ref` | string (required) | — | Name or path of the child `.dip` file to launch. Resolution is CLI-side (see below). |
 | `subgraph_params` | string | empty | Comma-separated `key=value,key=value` pairs that override the child's declared vars. Parsed by `ParseSubgraphParams`. |
+| `working_dir` | string | empty | Scopes every node in the child engine to this directory (#814). Relative values resolve under the parent run workdir (like a codergen node's `working_dir`); absolute values stay as-is. A parallel node's `branch.N.working_dir` override lands here. Validated with the same rules as a tool node's `working_dir`. Empty keeps the parent's directory. |
 
 Ground truth:
 [`pipeline/subgraph.go`](../../../pipeline/subgraph.go).
@@ -133,6 +134,13 @@ under one composed `<scope>/<node>` id, #717, so usage is counted once). The
 child engine also creates the inherited dir before its first node runs if it
 is missing (#686). The parent has normally created it already, but a library
 caller passing `WithInheritedRunIdentity` a new dir gets it created too.
+
+When the subgraph node carries a non-empty `working_dir` (or receives one from
+a parallel node's `branch.N.working_dir` override), the child registry is
+scoped to that directory — each child codergen handler's `workingDir` and the
+child tool environment's root (#814). The path is validated like a tool node's
+`working_dir` and resolved against the parent run workdir before the child
+engine runs; absent/empty keeps the parent's directory.
 
 The child gets its own `PipelineContext` instance, so writes inside the child
 do not bleed back to the parent during execution. When the child completes,

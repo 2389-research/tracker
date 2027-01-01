@@ -16,12 +16,19 @@ import (
 // the tracker process's cwd, so `tracker -w <dir>` started elsewhere reaches
 // the same directory.
 func (h *CodergenHandler) effectiveWorkingDir(node *pipeline.Node) string {
-	wd := node.AgentConfig(h.graphAttrs).WorkingDir
+	return resolveWorkingDir(h.workingDir, node.AgentConfig(h.graphAttrs).WorkingDir)
+}
+
+// resolveWorkingDir resolves wd against base the way a codergen node's
+// working_dir resolves: empty wd keeps base, an absolute path (or an empty
+// base) stays as-is, and a relative path joins under base. Shared by
+// effectiveWorkingDir and the subgraph child-registry working-dir scope (#814).
+func resolveWorkingDir(base, wd string) string {
 	switch {
 	case wd == "":
-		return h.workingDir
-	case filepath.IsAbs(wd) || h.workingDir == "":
+		return base
+	case filepath.IsAbs(wd) || base == "":
 		return wd
 	}
-	return filepath.Join(h.workingDir, wd)
+	return filepath.Join(base, wd)
 }

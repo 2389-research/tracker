@@ -55,3 +55,11 @@ type ExecutionEnvironment interface {
 	Glob(ctx context.Context, pattern string) ([]string, error)
 	WorkingDir() string
 }
+
+// WorkingDirScoper is implemented by ExecutionEnvironments that can return a
+// copy rooted at another working directory. NewRegistryFactory uses it to
+// scope a subgraph child's environment when the subgraph node declares
+// working_dir (#814); an environment without it is left unchanged.
+type WorkingDirScoper interface {
+	WithWorkingDir(dir string) ExecutionEnvironment
+}
