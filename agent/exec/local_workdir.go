@@ -1,3 +1,5 @@
+//go:build !windows
+
 // ABOUTME: Re-roots a LocalEnvironment at a new working dir for a subgraph child (#814).
 package exec
 
