@@ -15,6 +15,18 @@ interleaved with harness internals.
 
 ### Changed
 
+- **`run.json` now carries the run's redacted `--param` values (#804).**
+  `Config.Capture` (and the CLI capture path) wrote the spec artifacts, but
+  `spec.params` in `run.json` was always empty: `finalizeCapture` discarded the
+  `SpecManifest` `WriteSpecArtifacts` returned and `applySpecToManifest` never
+  filled `Spec.Params`. The redacted params are now written to
+  `workflow.params.json` (0o600, via the hardened capture write path, only when
+  at least one param was given — best-effort like the other spec artifacts) and
+  read back into `Spec.Params`, so `AssembleRunManifest`, `WriteRunManifest` and
+  the `tracker run-json` backfill all carry them. Redaction is by key name only
+  (`token|secret|password|passwd|credential|api_key|access_key|private_key|auth`
+  → `[redacted]`); a credential passed under an innocuous name is persisted.
+
 - **Built-in labeled freeform gates now declare an `other` edge (#801).**
   Since #721 an unmatched freeform reply on a labeled human gate routes to an
   unconditional outgoing edge labeled `other`, or fails the gate when none is

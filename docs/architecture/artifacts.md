@@ -27,6 +27,7 @@ Everything about a run — prompts, responses, event stream, per-node outcomes, 
       gate.json                   ← pause-mode mirror of the waiting gate(s) (0600, best-effort, #732); a mirror for agents, NEVER read back — the secure checkpoint is authoritative (removed when the paused node completes)
       workflow.dip                ← verbatim executed source (with Config.Capture; pipeline.SpecSourceFile)
       workflow.ir.json            ← expanded IR (pipeline.SpecIRFile)
+      workflow.params.json        ← redacted --param values, only when at least one was passed (pipeline.SpecParamsFile, #804); read back into run.json's spec.params
       inputs/<sha256>.<ext>       ← caller-supplied spec documents when captured (pipeline.SpecInputsDir)
       run.json                    ← post-run manifest (Config.Capture / tracker run-json)
       <nodeID>/                   ← per-node artifact directory

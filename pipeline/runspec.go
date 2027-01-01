@@ -22,6 +22,7 @@ const specFileMode = 0o600
 const (
 	SpecSourceFile = "workflow.dip"
 	SpecIRFile     = "workflow.ir.json"
+	SpecParamsFile = "workflow.params.json"
 	SpecInputsDir  = "inputs"
 )
 
@@ -140,20 +141,26 @@ func WriteSpecArtifacts(runDir string, spec SpecArtifacts) (SpecManifest, error)
 
 	var errs []error
 	if spec.Source != "" {
-		if err := writeSpecSource(runDir, spec.Source, &manifest); err != nil {
-			errs = append(errs, err)
-		}
+		errs = collectErr(errs, writeSpecSource(runDir, spec.Source, &manifest))
 	}
 	if spec.Workflow != nil {
-		if err := writeSpecIR(runDir, spec.Workflow, &manifest); err != nil {
-			errs = append(errs, err)
-		}
+		errs = collectErr(errs, writeSpecIR(runDir, spec.Workflow, &manifest))
 	}
+	errs = collectErr(errs, writeSpecParams(runDir, manifest.Params))
 	inputs, inputErrs := writeSpecInputs(runDir, spec.Inputs)
 	manifest.Inputs = inputs
 	errs = append(errs, inputErrs...)
 
 	return manifest, joinErrs(errs)
+}
+
+// collectErr appends a best-effort write's error when it is non-nil. Keeps
+// WriteSpecArtifacts a flat sequence of writes rather than a nest of ifs.
+func collectErr(errs []error, err error) []error {
+	if err != nil {
+		return append(errs, err)
+	}
+	return errs
 }
 
 // writeTightened creates path at specFileMode with the mode applied before any
@@ -190,6 +197,25 @@ func writeSpecIR(runDir string, workflow *ir.Workflow, manifest *SpecManifest) e
 		return fmt.Errorf("write %s: %w", SpecIRFile, err)
 	}
 	manifest.IRFile = SpecIRFile
+	return nil
+}
+
+// writeSpecParams stores the already-redacted params as JSON so a later
+// manifest assembly (the `tracker run-json` backfill, a regenerated manifest)
+// can recover them. No file is written when there are no params — an empty
+// file would claim a param record exists when none was passed.
+func writeSpecParams(runDir string, params map[string]string) error {
+	if len(params) == 0 {
+		return nil
+	}
+	data, err := json.MarshalIndent(params, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal params: %w", err)
+	}
+	path := filepath.Join(runDir, SpecParamsFile)
+	if err := writeTightened(path, data); err != nil {
+		return fmt.Errorf("write %s: %w", SpecParamsFile, err)
+	}
 	return nil
 }
 

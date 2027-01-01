@@ -263,17 +263,21 @@ res, err := tracker.Run(ctx, source, tracker.Config{
     WorkingDir: workDir,
     Capture:    &tracker.CaptureConfig{}, // empty value is enough
 })
-// res.ArtifactRunDir/{run.json, workflow.dip, workflow.ir.json, activity.jsonl}
+// res.ArtifactRunDir/{run.json, workflow.dip, workflow.ir.json, workflow.params.json, activity.jsonl}
 ```
 
 - Produces, under `Result.ArtifactRunDir` (`<ArtifactDir>/<runID>`, defaulting to
   `<WorkingDir>/.tracker/runs/<runID>` when `ArtifactDir` is unset): the
   identity-bearing `activity.jsonl` (secure path + a sentinel-stripped snapshot),
   the spec artifacts (`workflow.dip` verbatim + the expanded `workflow.ir.json`,
-  keyed off `pipeline.SpecSourceFile` / `SpecIRFile`; optional `inputs/` via
-  `SpecInputsDir`), and the `run.json` manifest (`pipeline.RunManifestFile`).
-  `WriteSpecArtifacts` returns a manifest with redacted `--param` values, but
-  `Config.Capture` does not currently persist them into `run.json`.
+  keyed off `pipeline.SpecSourceFile` / `SpecIRFile`; `workflow.params.json`
+  via `SpecParamsFile` when at least one `--param` was given; optional `inputs/`
+  via `SpecInputsDir`), and the `run.json` manifest (`pipeline.RunManifestFile`).
+  `--param` values are persisted in `run.json`'s `spec.params`, with
+  secret-named keys replaced by `[redacted]` — redaction is by **key name**
+  only (`token|secret|password|passwd|credential|api_key|access_key|`
+  `private_key|auth`), so a credential passed under an innocuous param name is
+  persisted verbatim. `run.json` and the spec artifacts are written 0o600.
 - On the `Run` / `NewEngineWithContext` path an **empty** `CaptureConfig{}` is
   enough: the library fills `Source` and the expanded IR `Workflow` from the
   source it parsed. From `NewEngineFromGraph` (no source string), set `Source` /

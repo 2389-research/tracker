@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -438,6 +437,7 @@ func applySpecToManifest(m *RunManifest, runDir string) {
 	if _, err := os.Stat(filepath.Join(runDir, SpecIRFile)); err == nil {
 		m.Spec.IRFile = SpecIRFile
 	}
+	m.Spec.Params = readSpecParams(runDir)
 	m.Spec.Inputs = readSpecInputs(runDir)
 	if m.Spec.BundleIdentity == "" {
 		m.Spec.BundleIdentity = m.BundleIdentity
@@ -466,34 +466,4 @@ func goalFromIR(runDir string) string {
 		return ""
 	}
 	return ir.Goal
-}
-
-// readSpecInputs lists stored input documents by digest.
-func readSpecInputs(runDir string) []SpecInput {
-	entries, err := os.ReadDir(filepath.Join(runDir, SpecInputsDir))
-	if err != nil {
-		return nil
-	}
-	out := make([]SpecInput, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		ext := filepath.Ext(name)
-		in := SpecInput{
-			Name:   name,
-			SHA256: strings.TrimSuffix(name, ext),
-			Ext:    ext,
-		}
-		if info, err := e.Info(); err == nil {
-			in.Size = int(info.Size())
-		}
-		out = append(out, in)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].SHA256 < out[j].SHA256 })
-	if len(out) == 0 {
-		return nil
-	}
-	return out
 }

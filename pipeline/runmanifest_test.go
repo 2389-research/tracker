@@ -264,6 +264,82 @@ func TestWriteRunManifestRoundTrips(t *testing.T) {
 	}
 }
 
+// TestRunManifestCarriesSpecParams pins #804: the params record written by
+// WriteSpecArtifacts is read back into spec.params, with secret-named keys
+// left as the placeholder — by AssembleRunManifest and by the WriteRunManifest
+// backfill (what `tracker run-json` calls) alike.
+func TestRunManifestCarriesSpecParams(t *testing.T) {
+	runDir := filepath.Join(t.TempDir(), "r-params")
+	writeLog(t, runDir,
+		`{"ts":"2026-01-01T00:00:01.000Z","source":"pipeline","type":"pipeline_completed","terminal_status":"success"}`,
+	)
+	if _, err := WriteSpecArtifacts(runDir, SpecArtifacts{
+		Source: "workflow X\n",
+		Params: map[string]string{
+			"model":   "claude-haiku-4-5",
+			"api_key": "sk-live-abc123",
+		},
+	}); err != nil {
+		t.Fatalf("WriteSpecArtifacts: %v", err)
+	}
+
+	m, err := AssembleRunManifest(runDir, "r-params")
+	if err != nil {
+		t.Fatalf("AssembleRunManifest: %v", err)
+	}
+	if m.Spec.Params["model"] != "claude-haiku-4-5" {
+		t.Errorf("spec.params[model] = %q, want the passed value", m.Spec.Params["model"])
+	}
+	if m.Spec.Params["api_key"] != redactedParamValue {
+		t.Errorf("spec.params[api_key] = %q, want %q", m.Spec.Params["api_key"], redactedParamValue)
+	}
+
+	// Backfill: re-assembling through WriteRunManifest must recover the same
+	// params from the run dir alone — no in-memory manifest to carry them.
+	if _, err := WriteRunManifest(runDir, "r-params"); err != nil {
+		t.Fatalf("WriteRunManifest: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(runDir, RunManifestFile))
+	if err != nil {
+		t.Fatalf("read run.json: %v", err)
+	}
+	if strings.Contains(string(data), "sk-live-abc123") {
+		t.Errorf("run.json persists the secret verbatim: %s", data)
+	}
+	var loaded RunManifest
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		t.Fatalf("run.json is not valid JSON: %v", err)
+	}
+	if loaded.Spec.Params["model"] != "claude-haiku-4-5" {
+		t.Errorf("run.json spec.params[model] = %q, want the passed value", loaded.Spec.Params["model"])
+	}
+	if loaded.Spec.Params["api_key"] != redactedParamValue {
+		t.Errorf("run.json spec.params[api_key] = %q, want %q", loaded.Spec.Params["api_key"], redactedParamValue)
+	}
+}
+
+// TestRunManifestOmitsSpecParamsWhenNone pins the omitempty contract: a run with
+// no params records no empty spec.params object.
+func TestRunManifestOmitsSpecParamsWhenNone(t *testing.T) {
+	runDir := filepath.Join(t.TempDir(), "r-noparams")
+	writeLog(t, runDir,
+		`{"ts":"2026-01-01T00:00:01.000Z","source":"pipeline","type":"pipeline_completed","terminal_status":"success"}`,
+	)
+	if _, err := WriteSpecArtifacts(runDir, SpecArtifacts{Source: "workflow X\n"}); err != nil {
+		t.Fatalf("WriteSpecArtifacts: %v", err)
+	}
+	if _, err := WriteRunManifest(runDir, "r-noparams"); err != nil {
+		t.Fatalf("WriteRunManifest: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(runDir, RunManifestFile))
+	if err != nil {
+		t.Fatalf("read run.json: %v", err)
+	}
+	if strings.Contains(string(data), `"params"`) {
+		t.Errorf("run.json carries a params key for a run with no params: %s", data)
+	}
+}
+
 // TestAssembleRunManifestHandlesLargeLines guards the scanner buffer. Tool
 // output and raw provider payloads make individual lines large, and the default
 // 64KB token limit would turn them into parse failures.

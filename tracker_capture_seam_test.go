@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/2389-research/tracker/llm"
@@ -113,4 +114,68 @@ func TestConfigCaptureProducesArtifactsWithoutHandlerWiring(t *testing.T) {
 			t.Errorf("activity.jsonl has %d source:\"llm\" finish line(s); want 0 — the SessionOwned de-dup filter dropped, so the session trace is double-logged", rawLLMFinish)
 		}
 	})
+}
+
+// captureParamsDip declares two workflow vars so Config.Params can override
+// them: one innocuous (model) and one secret-named (api_key).
+const captureParamsDip = `workflow captureparams
+  start: A
+  exit: A
+
+  vars
+    model: default-model
+    api_key: default-key
+
+  agent A
+    label: A
+    prompt:
+      Do the thing.
+`
+
+// TestConfigCapturePersistsRedactedParamsInRunJSON pins #804 end to end: a
+// library run with Config.Capture and Config.Params records spec.params in
+// run.json with a secret-named param withheld, and leaves the params artifact
+// on disk owner-only.
+func TestConfigCapturePersistsRedactedParamsInRunJSON(t *testing.T) {
+	workDir := t.TempDir()
+	result, err := Run(context.Background(), captureParamsDip, Config{
+		Format:     "dip",
+		WorkingDir: workDir,
+		LLMClient:  &toolCallingStub{},
+		Params: map[string]string{
+			"model":   "claude-haiku-4-5",
+			"api_key": "sk-live-abc123",
+		},
+		Capture: &CaptureConfig{},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	runDir := result.ArtifactRunDir
+	data, err := os.ReadFile(filepath.Join(runDir, pipeline.RunManifestFile))
+	if err != nil {
+		t.Fatalf("read run.json: %v", err)
+	}
+	if strings.Contains(string(data), "sk-live-abc123") {
+		t.Errorf("run.json persists the secret verbatim: %s", data)
+	}
+	var m pipeline.RunManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("unmarshal run.json: %v", err)
+	}
+	if m.Spec.Params["model"] != "claude-haiku-4-5" {
+		t.Errorf("run.json spec.params[model] = %q, want the passed value", m.Spec.Params["model"])
+	}
+	if m.Spec.Params["api_key"] != "[redacted]" {
+		t.Errorf("run.json spec.params[api_key] = %q, want [redacted]", m.Spec.Params["api_key"])
+	}
+
+	info, err := os.Stat(filepath.Join(runDir, pipeline.SpecParamsFile))
+	if err != nil {
+		t.Fatalf("%s not written: %v", pipeline.SpecParamsFile, err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("%s mode = %#o, want 0600", pipeline.SpecParamsFile, got)
+	}
 }
