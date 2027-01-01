@@ -71,12 +71,18 @@ func TestEveryVarHasDocAndSince(t *testing.T) {
 // this package cannot import cmd/tracker, and the point is that the registry
 // never silently drops a name one of them knows. The llm and handlers
 // packages carry the live cross-checks against their own tables.
+//
+// The claude-code mirror omits OPENROUTER_API_KEY on purpose (#834): the claude
+// CLI never reads that key, and its strip list is the billing/routing control
+// for the keys claude honors. The ACP mirror keeps it, because an ACP bridge
+// may honor it. handlers/envpolicy_test.go pins the two lists against each
+// other, so the difference stays a decision rather than an oversight.
 func TestProviderKeyVarsSupersetOfLegacyTables(t *testing.T) {
 	legacy := map[string][]string{
 		"llm/client.go providerEnvKeys":                    {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_COMPAT_API_KEY"},
 		"cmd/tracker/config_env.go providerEnvKeys (keys)": {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_COMPAT_API_KEY"},
-		"backend_claudecode.go providerKeyPrefixes":        {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_COMPAT_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"},
-		"backend_acp.go acpStrippedPrefixes (keys)":        {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_COMPAT_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"},
+		"backend_claudecode_env.go providerKeyPrefixes":    {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_COMPAT_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"},
+		"backend_acp_env.go acpStrippedPrefixes (keys)":    {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_COMPAT_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"},
 	}
 	keys := toSet(ProviderKeyVars())
 	for table, names := range legacy {
@@ -89,7 +95,7 @@ func TestProviderKeyVarsSupersetOfLegacyTables(t *testing.T) {
 	legacyURLs := map[string][]string{
 		"tracker_client.go providerBaseURLEnvKey":          {"ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "GEMINI_BASE_URL", "OPENAI_COMPAT_BASE_URL"},
 		"cmd/tracker/config_env.go providerEnvKeys (urls)": {"OPENAI_BASE_URL", "ANTHROPIC_BASE_URL", "GEMINI_BASE_URL", "OPENAI_COMPAT_BASE_URL"},
-		"backend_acp.go acpStrippedPrefixes (urls)":        {"ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "OPENAI_COMPAT_BASE_URL", "GEMINI_BASE_URL", "GOOGLE_BASE_URL"},
+		"backend_acp_env.go acpStrippedPrefixes (urls)":    {"ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "OPENAI_COMPAT_BASE_URL", "GEMINI_BASE_URL", "GOOGLE_BASE_URL"},
 	}
 	urls := toSet(ProviderBaseURLVars())
 	for table, names := range legacyURLs {

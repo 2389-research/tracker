@@ -2,10 +2,7 @@
 // ABOUTME: keys and their base URLs stripped so the CLI uses subscription auth (TRACKER_PASS_API_KEYS=1 keeps them).
 package handlers
 
-import (
-	"os"
-	"strings"
-)
+import "os"
 
 // providerKeyPrefixes are environment variable prefixes that should be stripped
 // from the claude subprocess environment. When these keys are present, the
@@ -16,6 +13,12 @@ import (
 // claude's subscription login (#677). Users who need API key auth, or route
 // claude through a gateway on purpose, set TRACKER_PASS_API_KEYS=1 to keep
 // both.
+//
+// OPENROUTER_API_KEY is deliberately not on this list (#834): claude never
+// reads it, so keeping or stripping it cannot move claude's auth or routing,
+// and this list is the billing/routing control for the keys claude honors, not
+// a credential boundary. acpStrippedPrefixes does strip it — an ACP bridge may
+// honor it. envpolicy_test.go pins the difference.
 var providerKeyPrefixes = []string{
 	"ANTHROPIC_API_KEY=",
 	"OPENAI_API_KEY=",
@@ -45,7 +48,7 @@ func buildEnv() []string {
 	if os.Getenv("TRACKER_PASS_API_KEYS") == "1" {
 		return os.Environ()
 	}
-	return filterProviderKeys(os.Environ())
+	return filterEnvByPrefixes(os.Environ(), providerKeyPrefixes)
 }
 
 // ClaudeCLIEnv is the environment the claude-code backend launches the claude
@@ -54,25 +57,4 @@ func buildEnv() []string {
 // the launch strips.
 func ClaudeCLIEnv() []string {
 	return buildEnv()
-}
-
-// filterProviderKeys strips LLM provider API key vars from the given environment.
-func filterProviderKeys(env []string) []string {
-	clean := make([]string, 0, len(env))
-	for _, e := range env {
-		if !hasProviderKeyPrefix(e) {
-			clean = append(clean, e)
-		}
-	}
-	return clean
-}
-
-// hasProviderKeyPrefix returns true if the env var is a provider API key that should be stripped.
-func hasProviderKeyPrefix(envVar string) bool {
-	for _, prefix := range providerKeyPrefixes {
-		if strings.HasPrefix(envVar, prefix) {
-			return true
-		}
-	}
-	return false
 }
