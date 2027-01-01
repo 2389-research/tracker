@@ -57,32 +57,8 @@ func (a *Adapter) handleSSEErrorEvent(data []byte, ch chan<- llm.StreamEvent) {
 	}
 	ch <- llm.StreamEvent{
 		Type: llm.EventError,
-		Err:  llm.ErrorFromStatusCode(anthropicErrorTypeToStatus(errType), fmt.Sprintf("anthropic: %s: %s", errType, msg), "anthropic"),
+		Err:  llm.ClassifyProviderStreamError("anthropic", "", errType, fmt.Sprintf("anthropic: %s: %s", errType, msg)),
 	}
-}
-
-// anthropicErrorTypeStatus maps Anthropic error type strings to the HTTP
-// status codes they correspond to outside of streams, so stream errors get
-// the same typed-error classification as non-stream errors.
-var anthropicErrorTypeStatus = map[string]int{
-	"invalid_request_error": 400,
-	"authentication_error":  401,
-	// Credit exhaustion: 402 is a QuotaExceededError, a resumable pause (#487).
-	"billing_error":     402,
-	"permission_error":  403,
-	"not_found_error":   404,
-	"request_too_large": 413,
-	"rate_limit_error":  429,
-	"overloaded_error":  529,
-}
-
-// anthropicErrorTypeToStatus returns the HTTP status for an Anthropic error
-// type, or 500 for a type it does not know.
-func anthropicErrorTypeToStatus(errType string) int {
-	if status, ok := anthropicErrorTypeStatus[errType]; ok {
-		return status
-	}
-	return 500
 }
 
 func (a *Adapter) handleSSEMessageStart(data []byte, ch chan<- llm.StreamEvent, inputUsage **anthropicUsage) {

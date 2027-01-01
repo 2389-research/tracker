@@ -1,4 +1,4 @@
-// ABOUTME: Classification of in-stream error events (OpenAI and OpenAI-compatible SSE).
+// ABOUTME: Classification of in-stream error events from every provider adapter.
 // ABOUTME: Maps a stream error's code, type, and text to the typed errors in errors.go.
 package llm
 
@@ -28,6 +28,16 @@ func (c *StreamErrorCode) UnmarshalJSON(b []byte) error {
 	}
 	*c = ""
 	return nil
+}
+
+// ClassifyProviderStreamError is the single stream-error classifier for every
+// provider adapter (openai, openai-compat, anthropic, gemini). The provider
+// names the ProviderError; it does not change classification, so the same code,
+// type and text pause or retry the same way on every provider. Anthropic passes
+// its error type with no code; Google passes its HTTP status code (when any)
+// and gRPC status name; OpenAI-style adapters pass the server's code and type.
+func ClassifyProviderStreamError(provider, code, errType, message string) error {
+	return ErrorFromOpenAIStreamError(code, errType, message, provider)
 }
 
 // ErrorFromOpenAICode maps an OpenAI error code, as sent in a stream error

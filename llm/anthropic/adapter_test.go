@@ -1327,6 +1327,31 @@ func TestAdapterStreamErrorEvent(t *testing.T) {
 				return errors.As(err, &e) && !e.Retryable() && llm.IsBillingError(err)
 			},
 		},
+		{
+			// A subscription usage limit in a rate-limit stream event fails at
+			// once (UsageLimitError), so codergen pauses instead of retrying the
+			// same cap (#831).
+			name:      "rate limit with usage limit maps to usage limit error",
+			errType:   "rate_limit_error",
+			errMsg:    "You've reached your usage limit, resets at 2026-08-24T15:00:00Z",
+			wantInMsg: "usage limit",
+			check: func(err error) bool {
+				var e *llm.UsageLimitError
+				return errors.As(err, &e) && !e.Retryable() && llm.IsUsageLimit(err) && !llm.IsBillingError(err)
+			},
+		},
+		{
+			// Credit-balance text in a retryable rate-limit event pauses as
+			// billing (#487), not retried against an empty balance.
+			name:      "rate limit with credit balance maps to quota exceeded",
+			errType:   "rate_limit_error",
+			errMsg:    "Your credit balance is too low to access the Anthropic API.",
+			wantInMsg: "credit balance",
+			check: func(err error) bool {
+				var e *llm.QuotaExceededError
+				return errors.As(err, &e) && !e.Retryable() && llm.IsBillingError(err)
+			},
+		},
 	}
 
 	for _, tc := range cases {

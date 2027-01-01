@@ -913,3 +913,64 @@ func TestAdapterStreamErrorChunk(t *testing.T) {
 		t.Errorf("expected *llm.RateLimitError, got %T (%v)", streamErr, streamErr)
 	}
 }
+
+// TestAdapterStreamErrorChunkClassification: a Gemini in-stream error goes
+// through the shared classifier, so usage-limit text fails at once as a
+// UsageLimitError (#831), exhaustion text pauses as billing (#487), and a plain
+// per-minute rate limit stays retryable.
+func TestAdapterStreamErrorChunkClassification(t *testing.T) {
+	tests := []struct {
+		name          string
+		chunk         string
+		wantType      string
+		wantRetryable bool
+		wantBilling   bool
+		wantUsage     bool
+	}{
+		{"usage limit text", `{"error":{"code":429,"message":"You've reached your usage limit, resets at 2026-08-24T15:00:00Z","status":"RESOURCE_EXHAUSTED"}}`, "*llm.UsageLimitError", false, false, true},
+		{"credits depleted", `{"error":{"code":429,"message":"Your credits are depleted. Add credit to continue.","status":"RESOURCE_EXHAUSTED"}}`, "*llm.QuotaExceededError", false, true, false},
+		{"per-minute quota stays retryable", `{"error":{"code":429,"message":"You exceeded your current quota. /gemini-api/docs/rate-limits","status":"RESOURCE_EXHAUSTED"}}`, "*llm.RateLimitError", true, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				fmt.Fprintf(w, "data: %s\n\n", tt.chunk)
+			}))
+			defer server.Close()
+
+			a := New("test-key", WithBaseURL(server.URL))
+			ch := a.Stream(context.Background(), &llm.Request{
+				Model:    "gemini-2.5-pro",
+				Messages: []llm.Message{llm.UserMessage("Say ok")},
+			})
+
+			var streamErr error
+			for evt := range ch {
+				if evt.Type == llm.EventError && streamErr == nil {
+					streamErr = evt.Err
+				}
+			}
+			if streamErr == nil {
+				t.Fatal("expected EventError for in-stream error chunk, got none")
+			}
+			if got := fmt.Sprintf("%T", streamErr); got != tt.wantType {
+				t.Fatalf("error type = %s, want %s (%v)", got, tt.wantType, streamErr)
+			}
+			var pe llm.ProviderErrorInterface
+			if !errors.As(streamErr, &pe) {
+				t.Fatalf("error %T is not a ProviderErrorInterface", streamErr)
+			}
+			if pe.Retryable() != tt.wantRetryable {
+				t.Errorf("Retryable = %v, want %v (%v)", pe.Retryable(), tt.wantRetryable, streamErr)
+			}
+			if got := llm.IsBillingError(streamErr); got != tt.wantBilling {
+				t.Errorf("IsBillingError = %v, want %v", got, tt.wantBilling)
+			}
+			if got := llm.IsUsageLimit(streamErr); got != tt.wantUsage {
+				t.Errorf("IsUsageLimit = %v, want %v", got, tt.wantUsage)
+			}
+		})
+	}
+}

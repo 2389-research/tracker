@@ -163,5 +163,5 @@ func compatStreamError(code, errType, msg string) error {
 	if code != "" || errType != "" {
 		msg += fmt.Sprintf(" (code=%q, type=%q)", code, errType)
 	}
-	return llm.ErrorFromOpenAIStreamError(code, errType, "openai-compat: "+msg, "openai-compat")
+	return llm.ClassifyProviderStreamError("openai-compat", code, errType, "openai-compat: "+msg)
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -354,7 +355,11 @@ func (a *Adapter) emitStreamError(chunk *geminiResponse, ch chan<- llm.StreamEve
 	if chunk.Error.Status != "" {
 		msg = fmt.Sprintf("%s (%s)", msg, chunk.Error.Status)
 	}
-	ch <- llm.StreamEvent{Type: llm.EventError, Err: llm.ErrorFromStatusCode(chunk.Error.Code, "google: "+msg, "gemini")}
+	code := ""
+	if chunk.Error.Code != 0 {
+		code = strconv.Itoa(chunk.Error.Code)
+	}
+	ch <- llm.StreamEvent{Type: llm.EventError, Err: llm.ClassifyProviderStreamError("gemini", code, chunk.Error.Status, "google: "+msg)}
 	return true
 }
 

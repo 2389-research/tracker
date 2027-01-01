@@ -309,5 +309,5 @@ func openAIStreamError(code llm.StreamErrorCode, errType, msg string) error {
 	if code != "" || errType != "" {
 		msg += fmt.Sprintf(" (code=%q, type=%q)", code, errType)
 	}
-	return llm.ErrorFromOpenAIStreamError(string(code), errType, "openai: "+msg, "openai")
+	return llm.ClassifyProviderStreamError("openai", string(code), errType, "openai: "+msg)
 }
