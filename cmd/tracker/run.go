@@ -144,16 +144,16 @@ func run(opts *runOptions) error {
 		Subgraphs:      subgraphs,
 		BundleIdentity: bundleInfo.Identity,
 		ToolSafety:     &opts.toolSafety,
+		// Effective --param values ride Config for Config.Capture to persist.
+		Params: effectiveParams,
 		// loadAndPreflightPipeline already ran the CLI git preflight (with TTY
 		// prompting); disable the library's non-interactive one.
 		Git:          &tracker.GitConfig{Preflight: tracker.GitPreflightOff},
 		EventHandler: pipelineHandler,
 		AgentEvents:  agentHandler,
 		LLMTrace:     traceObs,
-		// Run capture (run.json + spec + identity-bearing activity.jsonl) is
-		// library-owned via Config.Capture — the same path an embedder uses — so
-		// the CLI and library share one wiring. The console handlers above stay
-		// presentation-only; the capture handler is combined in by the library.
+		// Library-owned run capture (run.json + spec + activity.jsonl) via
+		// Config.Capture — one wiring shared with embedders.
 		Capture: buildCaptureConfig(opts.verbose, opts.resume),
 	}
 	applyInterviewerToConfig(&cfg, opts, isatty.IsTerminal(os.Stdin.Fd()))
@@ -379,22 +379,22 @@ func runTUI(opts *runOptions) error {
 		Subgraphs:      subgraphs,
 		BundleIdentity: bundleInfo.Identity,
 		ToolSafety:     &opts.toolSafety,
-		Git:            &tracker.GitConfig{Preflight: tracker.GitPreflightOff},
-		EventHandler:   buildTUIPipelineHandler(prog),
-		AgentEvents:    buildTUIAgentHandler(prog),
-		LLMTrace:       buildTUITraceObserver(prog, opts.verbose),
-		TokenTracker:   tokenTracker,
-		Interviewer:    interviewer, // cancelled by eng.Close() if it is a canceller
+		// Effective --param values ride Config for Config.Capture to persist.
+		Params:       effectiveParams,
+		Git:          &tracker.GitConfig{Preflight: tracker.GitPreflightOff},
+		EventHandler: buildTUIPipelineHandler(prog),
+		AgentEvents:  buildTUIAgentHandler(prog),
+		LLMTrace:     buildTUITraceObserver(prog, opts.verbose),
+		TokenTracker: tokenTracker,
+		Interviewer:  interviewer, // cancelled by eng.Close() if it is a canceller
 		// Library-owned run capture (activity.jsonl + spec + run.json), same
 		// path as the non-TUI run() and library embedders. The TUI handlers
 		// above stay prog.Send-only; the library combines in the capture writes.
 		Capture: buildCaptureConfig(opts.verbose, opts.resume),
 	}
-	// Guard the typed-nil trap: llmClient is a *llm.Client; assigning a nil
-	// pointer to the agent.Completer interface field would make it non-nil
-	// (interface-wrapping-nil), defeating resolveCompleter's env-build fallback
-	// and risking a nil-deref on a native-backend override. Only set it when a
-	// real client exists.
+	// Guard the typed-nil trap: a nil *llm.Client assigned to the
+	// agent.Completer interface is non-nil, defeating resolveCompleter's
+	// fallback and risking a nil-deref. Only set a real client.
 	if llmClient != nil {
 		cfg.LLMClient = llmClient
 	}

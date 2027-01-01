@@ -3,11 +3,14 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/2389-research/tracker/pipeline"
 )
 
 // fakeClaudeScript answers --version, and otherwise emits one stream-json
@@ -150,5 +153,80 @@ func TestFirstWin_QuickfixAutoApproveLeavesNothing(t *testing.T) {
 	}
 	if st := e.git(t, "status", "--porcelain"); st != "" {
 		t.Errorf("the user's checkout must be untouched: %s", st)
+	}
+}
+
+// paramsDip declares a normal param and a secret-named one so the CLI capture
+// path can persist both and redact the secret on disk.
+const paramsDip = `workflow paramsprobe
+  start: Done
+  exit: Done
+
+  vars
+    model: default-model
+    api_key: none
+
+  tool Done
+    command:
+      printf 'ok\n'
+`
+
+// TestFirstWin_ParamCapturePersistsRedactedParams pins #804 on the primary CLI
+// path: a run with --param writes workflow.params.json and run.json's
+// spec.params carries the values, with a secret-named key redacted and the raw
+// secret absent from both files.
+func TestFirstWin_ParamCapturePersistsRedactedParams(t *testing.T) {
+	e := newFirstWinEnv(t)
+	wf := filepath.Join(e.repo, "paramsprobe.dip")
+	if err := os.WriteFile(wf, []byte(paramsDip), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "sk-live-secret-804"
+	out, err := e.tracker(t, wf, "--no-tui", "--git", "off",
+		"--param", "model=claude-haiku-4-5", "--param", "api_key="+secret)
+	if err != nil {
+		t.Fatalf("tracker run: %v\n%s", err, out)
+	}
+
+	matches, _ := filepath.Glob(filepath.Join(e.repo, ".tracker", "runs", "*", pipeline.RunManifestFile))
+	if len(matches) != 1 {
+		t.Fatalf("want one run.json, got %v\n%s", matches, out)
+	}
+	runDir := filepath.Dir(matches[0])
+
+	paramsBytes, err := os.ReadFile(filepath.Join(runDir, pipeline.SpecParamsFile))
+	if err != nil {
+		t.Fatalf("workflow.params.json not written: %v\n%s", err, out)
+	}
+	var params map[string]string
+	if err := json.Unmarshal(paramsBytes, &params); err != nil {
+		t.Fatalf("unmarshal params: %v", err)
+	}
+	if params["model"] != "claude-haiku-4-5" {
+		t.Errorf("params[model] = %q, want claude-haiku-4-5", params["model"])
+	}
+	if params["api_key"] != "[redacted]" {
+		t.Errorf("params[api_key] = %q, want [redacted]", params["api_key"])
+	}
+	if strings.Contains(string(paramsBytes), secret) {
+		t.Errorf("workflow.params.json persists the raw secret: %s", paramsBytes)
+	}
+
+	manifestBytes, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatalf("read run.json: %v", err)
+	}
+	var m pipeline.RunManifest
+	if err := json.Unmarshal(manifestBytes, &m); err != nil {
+		t.Fatalf("unmarshal run.json: %v", err)
+	}
+	if m.Spec.Params["model"] != "claude-haiku-4-5" {
+		t.Errorf("spec.params[model] = %q, want claude-haiku-4-5", m.Spec.Params["model"])
+	}
+	if m.Spec.Params["api_key"] != "[redacted]" {
+		t.Errorf("spec.params[api_key] = %q, want [redacted]", m.Spec.Params["api_key"])
+	}
+	if strings.Contains(string(manifestBytes), secret) {
+		t.Errorf("run.json persists the raw secret: %s", manifestBytes)
 	}
 }

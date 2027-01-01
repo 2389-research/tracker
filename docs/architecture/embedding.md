@@ -263,7 +263,7 @@ res, err := tracker.Run(ctx, source, tracker.Config{
     WorkingDir: workDir,
     Capture:    &tracker.CaptureConfig{}, // empty value is enough
 })
-// res.ArtifactRunDir/{run.json, workflow.dip, workflow.ir.json, workflow.params.json, activity.jsonl}
+// res.ArtifactRunDir/{run.json, workflow.dip, workflow.ir.json, workflow.params.json (only when at least one --param was given), activity.jsonl}
 ```
 
 - Produces, under `Result.ArtifactRunDir` (`<ArtifactDir>/<runID>`, defaulting to
