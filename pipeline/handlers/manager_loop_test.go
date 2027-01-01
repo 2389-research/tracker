@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1512,4 +1514,306 @@ func TestManagerLoop_AbortKeepsChildPause(t *testing.T) {
 	if !errors.As(err, &pe) {
 		t.Fatalf("abort with a paused child: err = %v, want the child's PauseError", err)
 	}
+}
+
+// managerLoopNode builds a manager_loop node pointing at the given child ref.
+func managerLoopNode(id, ref string, extra map[string]string) *pipeline.Node {
+	attrs := map[string]string{
+		"subgraph_ref":  ref,
+		"poll_interval": "1ms",
+		"max_cycles":    "100",
+	}
+	for k, v := range extra {
+		attrs[k] = v
+	}
+	return &pipeline.Node{ID: id, Handler: "stack.manager_loop", Shape: "house", Attrs: attrs}
+}
+
+// TestManagerLoop_InheritsParentRunIdentity mirrors TestSubgraph_InheritsParentRunIdentity
+// (#657): a node inside a manager_loop child must observe the parent run's
+// InternalKeyRunID and InternalKeyArtifactDir. Before #820 the manager_loop
+// child engine minted a fresh run id and left the artifact dir unset, so its
+// capture sidecars and tool TRACKER_RUN_DIR diverged from the parent run.
+func TestManagerLoop_InheritsParentRunIdentity(t *testing.T) {
+	childGraph := buildChildGraph("child_probe")
+
+	var parentRunID, parentArtifactDir string
+	var childRunID, childArtifactDir string
+
+	registry := pipeline.NewHandlerRegistry()
+	registry.Register(NewStartHandler())
+	registry.Register(NewExitHandler())
+	registry.Register(&stubHandler{name: "parent_probe", execFunc: func(_ context.Context, _ *pipeline.Node, pctx *pipeline.PipelineContext) (pipeline.Outcome, error) {
+		parentRunID, _ = pctx.GetInternal(pipeline.InternalKeyRunID)
+		parentArtifactDir, _ = pctx.GetInternal(pipeline.InternalKeyArtifactDir)
+		return pipeline.Outcome{Status: pipeline.OutcomeSuccess}, nil
+	}})
+	registry.Register(&stubHandler{name: "child_probe", execFunc: func(_ context.Context, _ *pipeline.Node, pctx *pipeline.PipelineContext) (pipeline.Outcome, error) {
+		childRunID, _ = pctx.GetInternal(pipeline.InternalKeyRunID)
+		childArtifactDir, _ = pctx.GetInternal(pipeline.InternalKeyArtifactDir)
+		return pipeline.Outcome{Status: pipeline.OutcomeSuccess}, nil
+	}})
+	mgr := NewManagerLoopHandler(map[string]*pipeline.Graph{"child": childGraph}, registry, pipeline.PipelineNoopHandler, nil)
+	registry.Register(mgr)
+
+	parent := pipeline.NewGraph("parent")
+	parent.AddNode(&pipeline.Node{ID: "s", Shape: "Mdiamond", Label: "Start"})
+	parent.AddNode(&pipeline.Node{ID: "parent_probe", Shape: "box", Label: "ParentProbe"})
+	parent.Nodes["parent_probe"].Handler = "parent_probe" // set after AddNode so shape resolution does not override it
+	parent.AddNode(managerLoopNode("mgr", "child", nil))
+	parent.AddNode(&pipeline.Node{ID: "end", Shape: "Msquare", Label: "End"})
+	parent.AddEdge(&pipeline.Edge{From: "s", To: "parent_probe"})
+	parent.AddEdge(&pipeline.Edge{From: "parent_probe", To: "mgr"})
+	parent.AddEdge(&pipeline.Edge{From: "mgr", To: "end"})
+
+	if _, err := pipeline.NewEngine(parent, registry, pipeline.WithArtifactDir(t.TempDir())).Run(context.Background()); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if parentArtifactDir == "" || parentRunID == "" {
+		t.Fatalf("parent identity not captured: runID=%q artifactDir=%q", parentRunID, parentArtifactDir)
+	}
+	if childArtifactDir != parentArtifactDir {
+		t.Errorf("manager_loop child InternalKeyArtifactDir = %q, want the parent's %q — child capture / TRACKER_RUN_DIR diverges from the parent run (#820)", childArtifactDir, parentArtifactDir)
+	}
+	if childRunID != parentRunID {
+		t.Errorf("manager_loop child InternalKeyRunID = %q, want the parent's %q — child events attribute to a divergent run id (#820)", childRunID, parentRunID)
+	}
+}
+
+// TestManagerLoop_ChildEventsCarryParentRunID mirrors the #718 subgraph event
+// guard for manager_loop children (#820): every event emitted from inside the
+// child engine (node IDs prefixed "<mgr>/") must carry the parent run's id.
+func TestManagerLoop_ChildEventsCarryParentRunID(t *testing.T) {
+	childGraph := buildChildGraph("step_handler")
+	events := &collectingEventHandler{}
+
+	registry := pipeline.NewHandlerRegistry()
+	registry.Register(NewStartHandler())
+	registry.Register(NewExitHandler())
+	registry.Register(&stubHandler{name: "step_handler", execFunc: func(_ context.Context, _ *pipeline.Node, _ *pipeline.PipelineContext) (pipeline.Outcome, error) {
+		return pipeline.Outcome{Status: pipeline.OutcomeSuccess}, nil
+	}})
+	mgr := NewManagerLoopHandler(map[string]*pipeline.Graph{"child": childGraph}, registry, events, nil)
+	registry.Register(mgr)
+
+	parent := pipeline.NewGraph("parent")
+	parent.AddNode(&pipeline.Node{ID: "s", Shape: "Mdiamond", Label: "Start"})
+	parent.AddNode(managerLoopNode("mgr", "child", nil))
+	parent.AddNode(&pipeline.Node{ID: "end", Shape: "Msquare", Label: "End"})
+	parent.AddEdge(&pipeline.Edge{From: "s", To: "mgr"})
+	parent.AddEdge(&pipeline.Edge{From: "mgr", To: "end"})
+
+	res, err := pipeline.NewEngine(parent, registry, pipeline.WithArtifactDir(t.TempDir()), pipeline.WithPipelineEventHandler(events)).Run(context.Background())
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if res.RunID == "" {
+		t.Fatal("parent run id is empty")
+	}
+	childEvents := 0
+	for _, evt := range events.Events() {
+		if strings.HasPrefix(evt.NodeID, "mgr/") {
+			childEvents++
+			if evt.RunID != res.RunID {
+				t.Errorf("manager_loop child event %s (%s) carries run_id %q, want parent's %q (#820)", evt.Type, evt.NodeID, evt.RunID, res.RunID)
+			}
+		} else if evt.RunID != "" && evt.RunID != res.RunID {
+			t.Errorf("parent event %s (%s) carries run_id %q, want parent's %q", evt.Type, evt.NodeID, evt.RunID, res.RunID)
+		}
+	}
+	if childEvents == 0 {
+		t.Fatal("no manager_loop child events observed; the child action surface was not exercised")
+	}
+}
+
+// TestManagerLoop_InheritsParentBranchScope mirrors the #734 subgraph guard:
+// when the manager_loop node carries a parallel branch scope on its context,
+// the child engine must observe the same branch (ScopePath + BranchIndex).
+func TestManagerLoop_InheritsParentBranchScope(t *testing.T) {
+	childGraph := buildChildGraph("branch_probe")
+
+	var childBranch string
+	var childIdx int
+	var childOK bool
+	registry := pipeline.NewHandlerRegistry()
+	registry.Register(NewStartHandler())
+	registry.Register(NewExitHandler())
+	registry.Register(&stubHandler{name: "branch_probe", execFunc: func(_ context.Context, _ *pipeline.Node, pctx *pipeline.PipelineContext) (pipeline.Outcome, error) {
+		childBranch, childIdx, childOK = pipeline.BranchScope(pctx)
+		return pipeline.Outcome{Status: pipeline.OutcomeSuccess}, nil
+	}})
+	h := NewManagerLoopHandler(map[string]*pipeline.Graph{"child": childGraph}, registry, pipeline.PipelineNoopHandler, nil)
+
+	pctx := pipeline.NewPipelineContext()
+	pctx.SetInternal(pipeline.InternalKeyRunID, "run-branch")
+	pctx.SetInternal(pipeline.InternalKeyBranchScope, "BR")
+	pctx.SetInternal(pipeline.InternalKeyBranchIndex, "3")
+
+	outcome, err := h.Execute(context.Background(), managerLoopNode("mgr", "child", nil), pctx)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if outcome.Status != pipeline.OutcomeSuccess {
+		t.Fatalf("status = %q, want success", outcome.Status)
+	}
+	if !childOK || childBranch != "BR" || childIdx != 3 {
+		t.Fatalf("manager_loop child BranchScope = (%q,%d,%v), want (BR,3,true) — branch scope not propagated across the manager_loop boundary (#734/#820)", childBranch, childIdx, childOK)
+	}
+}
+
+// TestManagerLoop_ChildUsesNodeWorkingDir pins #814/#820: the child registry is
+// scoped to the manager_loop node's working_dir (not "") and to the node ID.
+func TestManagerLoop_ChildUsesNodeWorkingDir(t *testing.T) {
+	childGraph := buildChildGraph("step_handler")
+	registry := pipeline.NewHandlerRegistry()
+	registry.Register(NewStartHandler())
+	registry.Register(NewExitHandler())
+	registry.Register(&stubHandler{name: "step_handler", execFunc: func(_ context.Context, _ *pipeline.Node, _ *pipeline.PipelineContext) (pipeline.Outcome, error) {
+		return pipeline.Outcome{Status: pipeline.OutcomeSuccess}, nil
+	}})
+
+	var gotGraph *pipeline.Graph
+	var gotNodeID, gotWorkDir string
+	factory := func(g *pipeline.Graph, nodeID, workingDir string) *pipeline.HandlerRegistry {
+		gotGraph, gotNodeID, gotWorkDir = g, nodeID, workingDir
+		return registry
+	}
+	h := NewManagerLoopHandler(map[string]*pipeline.Graph{"child": childGraph}, nil, pipeline.PipelineNoopHandler, factory)
+
+	outcome, err := h.Execute(context.Background(), managerLoopNode("mgr", "child", map[string]string{"working_dir": "wt/slot-a"}), pipeline.NewPipelineContext())
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if outcome.Status != pipeline.OutcomeSuccess {
+		t.Fatalf("status = %q, want success", outcome.Status)
+	}
+	if gotWorkDir != "wt/slot-a" {
+		t.Errorf("registryFactory working_dir = %q, want %q (#814/#820)", gotWorkDir, "wt/slot-a")
+	}
+	if gotNodeID != "mgr" {
+		t.Errorf("registryFactory parentNodeID = %q, want mgr", gotNodeID)
+	}
+	if gotGraph == nil || gotGraph.Name != "child" {
+		t.Errorf("registryFactory graph = %v, want the prepared child graph", gotGraph)
+	}
+}
+
+// TestManagerLoop_UnsafeWorkingDirRejected pins that manager_loop applies the
+// same working_dir attribute rules as a subgraph node (#814).
+func TestManagerLoop_UnsafeWorkingDirRejected(t *testing.T) {
+	childGraph := buildChildGraph("step_handler")
+	registry := pipeline.NewHandlerRegistry()
+	registry.Register(NewStartHandler())
+	registry.Register(NewExitHandler())
+	registry.Register(&stubHandler{name: "step_handler", execFunc: func(_ context.Context, _ *pipeline.Node, _ *pipeline.PipelineContext) (pipeline.Outcome, error) {
+		return pipeline.Outcome{Status: pipeline.OutcomeSuccess}, nil
+	}})
+	h := NewManagerLoopHandler(map[string]*pipeline.Graph{"child": childGraph}, registry, pipeline.PipelineNoopHandler, nil)
+
+	for _, wd := range []string{"../escape", "wt/$(id)"} {
+		outcome, err := h.Execute(context.Background(), managerLoopNode("mgr", "child", map[string]string{"working_dir": wd}), pipeline.NewPipelineContext())
+		if err == nil {
+			t.Fatalf("working_dir %q accepted, want rejection", wd)
+		}
+		if outcome.Status != pipeline.OutcomeFail {
+			t.Errorf("working_dir %q: status = %q, want fail", wd, outcome.Status)
+		}
+	}
+}
+
+// TestManagerLoop_ChildBindsDeclaredInputs pins #556/#820: a manager_loop call
+// site's subgraph_params bind the child's declared inputs.* namespace, and a
+// missing required input fails closed.
+func TestManagerLoop_ChildBindsDeclaredInputs(t *testing.T) {
+	childGraph := buildChildGraph("input_probe")
+	childGraph.Inputs = []pipeline.InputSpec{{Name: "topic", Kind: pipeline.InputText, Required: true}}
+
+	var seen string
+	registry := pipeline.NewHandlerRegistry()
+	registry.Register(NewStartHandler())
+	registry.Register(NewExitHandler())
+	registry.Register(&stubHandler{name: "input_probe", execFunc: func(_ context.Context, _ *pipeline.Node, pctx *pipeline.PipelineContext) (pipeline.Outcome, error) {
+		seen, _ = pctx.Get("inputs.topic")
+		return pipeline.Outcome{Status: pipeline.OutcomeSuccess}, nil
+	}})
+	h := NewManagerLoopHandler(map[string]*pipeline.Graph{"child": childGraph}, registry, pipeline.PipelineNoopHandler, nil)
+
+	outcome, err := h.Execute(context.Background(), managerLoopNode("mgr", "child", map[string]string{"subgraph_params": "topic=migrations"}), pipeline.NewPipelineContext())
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if outcome.Status != pipeline.OutcomeSuccess {
+		t.Fatalf("status = %q, want success", outcome.Status)
+	}
+	if seen != "migrations" {
+		t.Errorf("child inputs.topic = %q, want migrations (#556/#820)", seen)
+	}
+
+	outcome, err = h.Execute(context.Background(), managerLoopNode("mgr", "child", nil), pipeline.NewPipelineContext())
+	if err == nil {
+		t.Fatal("missing required child input accepted, want fail-closed rejection")
+	}
+	if outcome.Status != pipeline.OutcomeFail {
+		t.Errorf("status = %q, want fail", outcome.Status)
+	}
+}
+
+// TestManagerLoop_ChildGraphFinalized pins #621/#820: the manager_loop child
+// engine runs the same finalized topology as a subgraph, so a structurally
+// invalid child graph fails closed instead of running.
+func TestManagerLoop_ChildGraphFinalized(t *testing.T) {
+	child := pipeline.NewGraph("child")
+	child.AddNode(&pipeline.Node{ID: "s", Shape: "Mdiamond", Label: "S"})
+	child.AddNode(&pipeline.Node{ID: "e", Shape: "Msquare", Label: "E"})
+	child.AddEdge(&pipeline.Edge{From: "s", To: "e"})
+	child.AddNode(&pipeline.Node{ID: "orphan", Shape: "box", Label: "Orphan"})
+	child.AddEdge(&pipeline.Edge{From: "orphan", To: "ghost"})
+
+	registry := pipeline.NewHandlerRegistry()
+	registry.Register(NewStartHandler())
+	registry.Register(NewExitHandler())
+	h := NewManagerLoopHandler(map[string]*pipeline.Graph{"child": child}, registry, pipeline.PipelineNoopHandler, nil)
+
+	outcome, err := h.Execute(context.Background(), managerLoopNode("mgr", "child", nil), pipeline.NewPipelineContext())
+	if err == nil {
+		t.Fatal("manager_loop ran a non-execution-ready child graph; PrepareForExecution was not applied (#820)")
+	}
+	if outcome.Status != pipeline.OutcomeFail {
+		t.Errorf("status = %q, want fail", outcome.Status)
+	}
+	if !strings.Contains(err.Error(), "execution-ready") && !strings.Contains(err.Error(), "ghost") {
+		t.Errorf("error = %v, want the child-graph finalization failure", err)
+	}
+}
+
+// TestManagerLoop_ChildToolRunsInNodeWorkingDir is the #814 end-to-end guard
+// for manager_loop: a child tool node with no working_dir of its own writes
+// under the manager_loop node's working_dir, not the parent run workdir.
+func TestManagerLoop_ChildToolRunsInNodeWorkingDir(t *testing.T) {
+	requireSh(t)
+	parentWork := t.TempDir()
+	slotDir := filepath.Join(parentWork, "wt", "slot-a")
+	if err := os.MkdirAll(slotDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	child := toolWriteChildGraph("manager-marker")
+	parent := pipeline.NewGraph("parent")
+	parent.AddNode(managerLoopNode("mgr", "child", map[string]string{"working_dir": "wt/slot-a"}))
+	parent.AddNode(&pipeline.Node{ID: "end", Shape: "Msquare", Label: "End"})
+	parent.AddEdge(&pipeline.Edge{From: "mgr", To: "end"})
+	parent.StartNode = "mgr"
+
+	reg := subgraphTestRegistry(parent, child, parentWork)
+	engine := pipeline.NewEngine(parent, reg, pipeline.WithArtifactDir(t.TempDir()))
+	res, err := engine.Run(context.Background())
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if res.Status != pipeline.OutcomeSuccess {
+		t.Fatalf("status = %q, want success", res.Status)
+	}
+	postFactoAssertMarker(t,
+		filepath.Join(slotDir, "marker.txt"), "manager-marker",
+		filepath.Join(parentWork, "marker.txt"))
 }
