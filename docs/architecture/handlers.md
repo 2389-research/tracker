@@ -127,7 +127,8 @@ event handlers are namespaced under a parent node ID (e.g.
 `SubgraphNode/ChildAgent`). That way the TUI can keep nested-pipeline
 events attributable to their wrapper node. The factory's third argument is a
 `workingDir` (#814): when non-empty, the child registry's codergen handler and
-tool environment are rooted there (subgraph node `working_dir`).
+tool environment are rooted there (subgraph node `working_dir`); an env that
+does not implement `exec.WorkingDirScoper` is left unchanged.
 
 ## Shape to handler mapping
 

@@ -22,6 +22,12 @@ import (
 // scoped to a specific working directory.
 type LocalEnvironment struct {
 	workDir string
+	// sessionRoot is the directory the writable_paths jail validates against
+	// when it differs from workDir. Empty means workDir is used. WithWorkingDir
+	// sets it to the parent env's root so a subgraph working_dir (#814) scopes
+	// the child's tool/codergen execution without relocating the jail anchor
+	// outside the parent run workdir.
+	sessionRoot string
 
 	// CommandWrapper, when non-nil, is applied to every *exec.Cmd that
 	// ExecCommand and ExecCommandWithLimit construct, after all standard

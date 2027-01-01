@@ -24,7 +24,7 @@ Use subgraphs for:
 |-----------|------|---------|----------|
 | `subgraph_ref` | string (required) | — | Name or path of the child `.dip` file to launch. Resolution is CLI-side (see below). |
 | `subgraph_params` | string | empty | Comma-separated `key=value,key=value` pairs that override the child's declared vars. Parsed by `ParseSubgraphParams`. |
-| `working_dir` | string | empty | Scopes every node in the child engine to this directory (#814). Relative values resolve under the parent run workdir (like a codergen node's `working_dir`); absolute values stay as-is. A parallel node's `branch.N.working_dir` override lands here. Validated with the same rules as a tool node's `working_dir`. Empty keeps the parent's directory. |
+| `working_dir` | string | empty | Scopes every node in the child engine to this directory (#814). Relative values resolve under the parent run workdir (like a codergen node's `working_dir`); absolute values stay as-is. A parallel node's `branch.N.working_dir` override lands here. Validated with the same rules as a tool node's `working_dir`. Child `writable_paths` jail validation still anchors at the parent run workdir, so an escaping value is refused there. Empty keeps the parent's directory. |
 
 Ground truth:
 [`pipeline/subgraph.go`](../../../pipeline/subgraph.go).
@@ -140,7 +140,12 @@ a parallel node's `branch.N.working_dir` override), the child registry is
 scoped to that directory — each child codergen handler's `workingDir` and the
 child tool environment's root (#814). The path is validated like a tool node's
 `working_dir` and resolved against the parent run workdir before the child
-engine runs; absent/empty keeps the parent's directory.
+engine runs; absent/empty keeps the parent's directory. Re-rooting requires an
+environment that implements `exec.WorkingDirScoper` (`LocalEnvironment` on
+non-Windows); any other environment is left unchanged. The scoped environment
+keeps the parent run workdir as its `SessionRoot`, so a child node's
+`writable_paths` jail is still validated against the run workdir and refused
+(`ErrPathEscape`) when `working_dir` escapes it.
 
 The child gets its own `PipelineContext` instance, so writes inside the child
 do not bleed back to the parent during execution. When the child completes,

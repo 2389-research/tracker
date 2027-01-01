@@ -29,6 +29,17 @@ interleaved with harness internals.
 
 ### Changed
 
+- **`pipeline.RegistryFactory` gained a `workingDir string` parameter (#814).**
+  Breaking exported signature change (pre-1.0, allowed by
+  `docs/api-stability.md` §3): `pipeline.RegistryFactory` is now
+  `func(graph *Graph, parentNodeID string, workingDir string) *HandlerRegistry`,
+  and `handlers.NewRegistryFactory` returns the new shape. Custom factories
+  must accept the third argument; `ManagerLoopHandler` passes `""` (its child
+  behavior is unchanged). `SubgraphHandler` passes its resolved `working_dir`
+  (see Added), and the child environment keeps the parent run workdir as its
+  writable_paths jail session root so a scoped `working_dir` cannot relocate the
+  jail anchor outside the run workdir.
+
 - **`build_product` review fan-in stays `all` (3-of-3) — #807 decided, no
   change.** `CheckReviewsComplete` deliberately requires all three reviewer
   reports (#313: a 2-of-3 quorum would proceed with the adversarial lane

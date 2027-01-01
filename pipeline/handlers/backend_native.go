@@ -128,15 +128,16 @@ func (b *NativeBackend) resolveRunEnv(sessionCfg *agent.SessionConfig) (execpkg.
 }
 
 // jailSessionRoot resolves the "session root" for jail validation: the backend
-// env's WorkingDir (the resolved --workdir flag, or AgentRunConfig.WorkingDir
-// when set). Process CWD is wherever the user happened to invoke tracker from;
+// env's SessionRoot (its WorkingDir, unless it was re-rooted by WithWorkingDir
+// for a subgraph working_dir, in which case the parent run workdir is kept —
+// #814). Process CWD is wherever the user happened to invoke tracker from;
 // using it as the validation base would either let a node-level working_dir
 // relocate the jail anchor outside the session root (escape) or reject valid
 // absolute --workdir values that sit outside the user's shell cwd (#275
 // review, Copilot backend_native.go:78). Falls back to the process CWD only
 // when the env has no WorkingDir.
 func jailSessionRoot(localEnv *execpkg.LocalEnvironment) (string, error) {
-	if sessionRoot := localEnv.WorkingDir(); sessionRoot != "" {
+	if sessionRoot := localEnv.SessionRoot(); sessionRoot != "" {
 		return sessionRoot, nil
 	}
 	cwd, err := os.Getwd()

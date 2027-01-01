@@ -6,11 +6,13 @@ import "github.com/2389-research/tracker/agent/exec"
 
 // appendWorkingDirScope adds child-registry overrides that root the child's
 // codergen sessions and tool environment at a subgraph node's working_dir
-// (#814). workingDir is the raw attr from the subgraph node: a relative value
-// resolves against the parent registry's working dir (or the parent env root
-// when no codergen working dir is configured), exactly like a codergen node's
-// own working_dir. Empty workingDir returns opts unchanged, so a subgraph with
-// no attr inherits the parent's directory (existing behavior).
+// (#814). workingDir is the raw attr from the subgraph node. It resolves
+// against the parent registry's codergen working dir (WithLLMClient). When no
+// codergen working dir is configured but an exec environment is, the env root
+// is used as the base instead — unlike CodergenHandler.effectiveWorkingDir,
+// which leaves a relative wd as-is when h.workingDir is empty. Empty
+// workingDir returns opts unchanged, so a subgraph with no attr inherits the
+// parent's directory (existing behavior).
 func appendWorkingDirScope(opts []RegistryOption, parentCfg *registryConfig, workingDir string) []RegistryOption {
 	if workingDir == "" {
 		return opts

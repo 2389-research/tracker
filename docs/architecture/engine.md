@@ -298,9 +298,15 @@ which resolves it against the parent run workdir exactly like a codergen node's
 roots both the child codergen handler's `workingDir` and the child tool
 environment there. Every node in the child engine therefore runs in that
 directory — a per-slot git worktree for `parallel` subgraph slots, for
-example. An absent or empty `working_dir` leaves the child on the parent's
-working directory (existing behavior). Path expansion is not added: the raw
-attribute is validated, never expanded.
+example. An environment that does not implement `exec.WorkingDirScoper` (a
+custom env, or `LocalEnvironment` on Windows) is left unchanged. The child
+environment's writable_paths jail still validates against the parent run
+workdir (its session root), so a child `writable_paths` node is refused with
+`ErrPathEscape` when the subgraph `working_dir` escapes the run workdir — the
+same containment a codergen node's `working_dir` gets. An absent or empty
+`working_dir` leaves the child on the parent's working directory (existing
+behavior). Path expansion is not added: the raw attribute is validated, never
+expanded.
 
 ### Stylesheet resolution
 
