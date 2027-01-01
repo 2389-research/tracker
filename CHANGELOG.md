@@ -35,7 +35,11 @@ interleaved with harness internals.
   Existing label edges that share a target with a new `other` edge carry a
   `when ctx.preferred_label = <label>` guard, because dippin's DIP009 rejects
   two unconditional edges with the same endpoints regardless of label; a label
-  reply still lands on them (the guard matches the label it carries). Updated quickfix's stale pre-#721 comments, the
+  reply still lands on them (the guard matches the label it carries). The
+  reserved `other` label is hidden from the choices and structured options
+  shown to the responder — interactive gates already offer one freeform
+  "other" box — while unmatched free text and a typed `other` still route to
+  that edge. Updated quickfix's stale pre-#721 comments, the
   quickfix section of `site/content/workflows.html`, and the engine
   architecture note; added dippin scenario cases pinning every new `other`
   edge.

@@ -360,14 +360,14 @@ func (h *HumanHandler) executeFreeform(ctx context.Context, node *pipeline.Node,
 	return outcome, nil
 }
 
-// collectEdgeLabels returns all non-empty labels from outgoing edges of nodeID.
+// collectEdgeLabels returns non-empty edge labels, omitting the reserved `other` route.
 func collectEdgeLabels(graph *pipeline.Graph, nodeID string) []string {
 	if graph == nil {
 		return nil
 	}
 	var labels []string
 	for _, e := range graph.OutgoingEdges(nodeID) {
-		if e.Label != "" {
+		if e.Label != "" && !isReservedOtherLabel(e.Label) {
 			labels = append(labels, e.Label)
 		}
 	}

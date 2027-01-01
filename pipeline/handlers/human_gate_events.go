@@ -112,7 +112,7 @@ func (h *HumanHandler) emitGateResolved(node *pipeline.Node, pctx *pipeline.Pipe
 
 // gateChoices returns the options presented to the responder for this mode:
 // the fixed pair for yes_no, otherwise the outgoing edge labels (empty for an
-// unlabeled freeform gate).
+// unlabeled freeform gate). The reserved `other` route is never a choice.
 func (h *HumanHandler) gateChoices(node *pipeline.Node, mode string) []string {
 	if mode == "yes_no" {
 		return []string{"Yes", "No"}
@@ -148,10 +148,12 @@ func (h *HumanHandler) gateOptions(node *pipeline.Node, mode string) (string, []
 }
 
 // edgeGateOptions builds one GateOption per labeled edge; def marks the default.
+// The reserved `other` route is omitted so Options stay consistent with
+// gateChoices.
 func edgeGateOptions(edges []*pipeline.Edge, def string) []pipeline.GateOption {
 	var opts []pipeline.GateOption
 	for _, e := range edges {
-		if e.Label == "" {
+		if e.Label == "" || isReservedOtherLabel(e.Label) {
 			continue
 		}
 		opts = append(opts, pipeline.GateOption{
