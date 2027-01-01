@@ -34,7 +34,7 @@ func TestRegistry_WithBackendResolver(t *testing.T) {
 func TestRegistryFactory_SharesBackendResolver(t *testing.T) {
 	r := pipeline.NewBackendResolver()
 	factory := NewRegistryFactory(WithBackendResolver(r))
-	child := factory(autoGraph(), "Parent")
+	child := factory(autoGraph(), "Parent", "")
 	if codergenFrom(t, child).backendResolver != r {
 		t.Fatal("child registry's codergen handler has a different BackendResolver; subgraphs would probe again")
 	}

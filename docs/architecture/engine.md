@@ -286,6 +286,28 @@ contract:
 Design + phases:
 [`docs/superpowers/specs/2026-08-06-issue-553-pipeline-inputs-design.md`](../superpowers/specs/2026-08-06-issue-553-pipeline-inputs-design.md).
 
+### Subgraph working directory (#814, #420 phase 1)
+
+A `subgraph` node may carry a `working_dir` attribute (or receive one from a
+parallel node's `branch.N.working_dir` override, which `applyBranchOverrides`
+lands on the branch target). When non-empty, `SubgraphHandler` validates it
+with the same attribute rules a tool node's `working_dir` is held to (no shell
+metacharacters, no path traversal) and passes it to the child `RegistryFactory`,
+which resolves it against the parent run workdir exactly like a codergen node's
+`working_dir` (relative → joined under the run workdir; absolute → as-is) and
+roots both the child codergen handler's `workingDir` and the child tool
+environment there. Every node in the child engine therefore runs in that
+directory — a per-slot git worktree for `parallel` subgraph slots, for
+example. An environment that does not implement `exec.WorkingDirScoper` (a
+custom env, or `LocalEnvironment` on Windows) is left unchanged. The child
+environment's writable_paths jail still validates against the parent run
+workdir (its session root), so a child `writable_paths` node is refused with
+`ErrPathEscape` when the subgraph `working_dir` escapes the run workdir — the
+same containment a codergen node's `working_dir` gets. An absent or empty
+`working_dir` leaves the child on the parent's working directory (existing
+behavior). Path expansion is not added: the raw attribute is validated, never
+expanded.
+
 ### Stylesheet resolution
 
 If `WithStylesheetResolution(true)` is set and the graph has a

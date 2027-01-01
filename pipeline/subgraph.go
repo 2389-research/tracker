@@ -5,14 +5,18 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // RegistryFactory creates a child HandlerRegistry with event handlers scoped
 // to the given parentNodeID. This allows subgraph handlers to create child
 // registries where agent events are prefixed with the parent node's ID,
-// without the pipeline package needing to import the agent package.
-type RegistryFactory func(graph *Graph, parentNodeID string) *HandlerRegistry
+// without the pipeline package needing to import the agent package. A
+// non-empty workingDir scopes the child registry to that directory (#814);
+// empty keeps the parent's working directory.
+type RegistryFactory func(graph *Graph, parentNodeID string, workingDir string) *HandlerRegistry
 
 // SubgraphHandler executes a named sub-pipeline inline as a single handler step.
 // It looks up the referenced graph by the node's "subgraph_ref" attribute and runs
@@ -57,14 +61,9 @@ func (h *SubgraphHandler) Name() string {
 // Pipeline and agent events from the child engine are scoped with the parent node ID
 // so the TUI can distinguish subgraph nodes from parent nodes.
 func (h *SubgraphHandler) Execute(ctx context.Context, node *Node, pctx *PipelineContext) (Outcome, error) {
-	ref, ok := node.Attrs["subgraph_ref"]
-	if !ok || ref == "" {
-		return Outcome{Status: OutcomeFail}, fmt.Errorf("node %q missing subgraph_ref attribute", node.ID)
-	}
-
-	subGraph, ok := h.graphs[ref]
-	if !ok {
-		return Outcome{Status: OutcomeFail}, fmt.Errorf("subgraph %q not found", ref)
+	subGraph, ref, workingDir, err := h.resolveSubgraphTarget(node)
+	if err != nil {
+		return Outcome{Status: OutcomeFail}, err
 	}
 
 	subGraphWithParams, err := injectSubgraphParams(subGraph, node, ref)
@@ -94,7 +93,7 @@ func (h *SubgraphHandler) Execute(ctx context.Context, node *Node, pctx *Pipelin
 		return Outcome{Status: OutcomeFail}, ierr
 	}
 
-	engine := h.buildSubgraphChildEngine(ctx, pctx, subGraphWithParams, node.ID, inputSeed)
+	engine := h.buildSubgraphChildEngine(ctx, pctx, subGraphWithParams, node.ID, inputSeed, workingDir)
 	result, err := engine.Run(WithSubgraphScope(ctx, node.ID))
 	// A paused child returns its PauseError; the %w wrap below keeps it in the
 	// chain, so the parent engine pauses at this node instead of failing.
@@ -103,6 +102,24 @@ func (h *SubgraphHandler) Execute(ctx context.Context, node *Node, pctx *Pipelin
 	}
 
 	return mapSubgraphResult(node.ID, result), nil
+}
+
+// resolveSubgraphTarget looks up the node's subgraph_ref and validates its
+// working_dir attr before any child work starts (#814).
+func (h *SubgraphHandler) resolveSubgraphTarget(node *Node) (subGraph *Graph, ref, workingDir string, err error) {
+	ref, ok := node.Attrs["subgraph_ref"]
+	if !ok || ref == "" {
+		return nil, "", "", fmt.Errorf("node %q missing subgraph_ref attribute", node.ID)
+	}
+	subGraph, ok = h.graphs[ref]
+	if !ok {
+		return nil, "", "", fmt.Errorf("subgraph %q not found", ref)
+	}
+	workingDir = node.Attrs["working_dir"]
+	if err := validateSubgraphWorkingDir(node.ID, workingDir); err != nil {
+		return nil, "", "", err
+	}
+	return subGraph, ref, workingDir, nil
 }
 
 // injectSubgraphParams merges the child workflow's own vars defaults with
@@ -258,6 +275,23 @@ func inheritedRunIdentityOpts(pctx *PipelineContext) []EngineOption {
 	return []EngineOption{WithInheritedRunIdentity(runID, artifactDir)}
 }
 
+// validateSubgraphWorkingDir applies the same attribute-level rules a tool
+// node's working_dir is held to (handlers.ToolHandler.applyWorkingDir): no
+// shell metacharacters and no path traversal. Resolution happens in the child
+// registry factory, which knows the parent run workdir (#814).
+func validateSubgraphWorkingDir(nodeID, wd string) error {
+	if wd == "" {
+		return nil
+	}
+	if strings.ContainsAny(wd, "`$;|&()<>\n\r") {
+		return fmt.Errorf("node %q has unsafe working_dir %q: contains shell metacharacters", nodeID, wd)
+	}
+	if strings.Contains(filepath.Clean(wd), "..") {
+		return fmt.Errorf("node %q has unsafe working_dir %q: path traversal detected", nodeID, wd)
+	}
+	return nil
+}
+
 // buildSubgraphChildEngine assembles the child engine: a scoped pipeline
 // event handler (child node IDs prefixed with the parent node ID) and
 // registry, the parent's context snapshot, and — when the parent engine
@@ -267,12 +301,12 @@ func inheritedRunIdentityOpts(pctx *PipelineContext) []EngineOption {
 // usage still flows back via Outcome.ChildUsage. Prior to #183 neither was
 // done, which made subgraphs a full bypass of operator-configured budgets.
 // The parent run's identity is re-propagated too (inheritedRunIdentityOpts,
-// #657).
-func (h *SubgraphHandler) buildSubgraphChildEngine(ctx context.Context, pctx *PipelineContext, subGraphWithParams *Graph, nodeID string, inputSeed map[string]string) *Engine {
+// #657), and a subgraph node's working_dir scopes the child registry (#814).
+func (h *SubgraphHandler) buildSubgraphChildEngine(ctx context.Context, pctx *PipelineContext, subGraphWithParams *Graph, nodeID string, inputSeed map[string]string, workingDir string) *Engine {
 	scopedPipeline := NodeScopedPipelineHandler(nodeID, h.pipelineEvents)
 	childRegistry := h.registry
 	if h.registryFactory != nil {
-		childRegistry = h.registryFactory(subGraphWithParams, nodeID)
+		childRegistry = h.registryFactory(subGraphWithParams, nodeID, workingDir)
 	}
 
 	// Start from the parent's context snapshot (existing subgraph inheritance),

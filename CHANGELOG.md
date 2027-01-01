@@ -13,7 +13,32 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+### Added
+
+- **A `subgraph` node's `working_dir` scopes its child engine (#814, #420
+  phase 1).** `SubgraphHandler` previously ignored a `working_dir` on the
+  subgraph node, so every node in the child engine resolved against the
+  parent run workdir and a parallel subgraph slot could not build in its own
+  git worktree. Now a non-empty `working_dir` (including one that arrives via
+  a parallel node's `branch.N.working_dir` override) is validated with the
+  same rules as a tool node's `working_dir` and passed to the child registry:
+  the child codergen handler's `workingDir` and the child tool environment
+  root are both re-rooted there. Relative paths resolve under the parent run
+  workdir like a codergen node's `working_dir`; absolute paths stay as-is.
+  Absent or empty leaves existing subgraph behavior unchanged.
+
 ### Changed
+
+- **`pipeline.RegistryFactory` gained a `workingDir string` parameter (#814).**
+  Breaking exported signature change (pre-1.0, allowed by
+  `docs/api-stability.md` §3): `pipeline.RegistryFactory` is now
+  `func(graph *Graph, parentNodeID string, workingDir string) *HandlerRegistry`,
+  and `handlers.NewRegistryFactory` returns the new shape. Custom factories
+  must accept the third argument; `ManagerLoopHandler` passes `""` (its child
+  behavior is unchanged). `SubgraphHandler` passes its resolved `working_dir`
+  (see Added), and the child environment keeps the parent run workdir as its
+  writable_paths jail session root so a scoped `working_dir` cannot relocate the
+  jail anchor outside the run workdir.
 
 - **`build_product` review fan-in stays `all` (3-of-3) — #807 decided, no
   change.** `CheckReviewsComplete` deliberately requires all three reviewer
