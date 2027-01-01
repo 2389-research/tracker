@@ -34,19 +34,7 @@ func printRunList(runs []tracker.RunSummary) {
 	fmt.Printf("  %-14s  %-10s  %-6s  %-8s  %-10s  %-26s  %s\n", "──────", "──────", "─────", "───────", "────────", "──────", "─────────")
 
 	for _, r := range runs {
-		var icon string
-		switch r.Status {
-		case "success":
-			icon = "ok"
-		case "validation_overridden":
-			icon = "override"
-		case "budget_exceeded":
-			icon = "budget"
-		case "fail":
-			icon = "FAIL"
-		default:
-			icon = r.Status // fall back to raw value for unknown statuses
-		}
+		icon := statusIcon(r.Status)
 		durStr := ""
 		if r.Duration > 0 {
 			durStr = formatElapsed(r.Duration)
@@ -57,6 +45,30 @@ func printRunList(runs []tracker.RunSummary) {
 
 	fmt.Printf("\n  %d runs total\n", len(runs))
 	fmt.Printf("  Inspect a run: tracker audit <runID>\n\n")
+}
+
+// statusIcon maps a run's terminal status to the short label shown in the
+// Status column. It classifies through pipeline.TerminalStatus instead of
+// switching on raw strings, so the recoverable pauses (paused_billing,
+// paused_gate) get a label rather than their raw snake_case token, and an
+// unrecognized open-enum value still falls back to the raw status. A
+// validation override is a success (IsSuccess) but keeps its own label.
+func statusIcon(status string) string {
+	st := pipeline.TerminalStatus(status)
+	switch {
+	case st.IsPaused():
+		return "paused"
+	case st == pipeline.OutcomeValidationOverridden:
+		return "override"
+	case st.IsSuccess():
+		return "ok"
+	case st == pipeline.OutcomeBudgetExceeded:
+		return "budget"
+	case st == pipeline.OutcomeFail:
+		return "FAIL"
+	default:
+		return status
+	}
 }
 
 // truncateBundleIdentity shortens a "sha256:<hex>" identity for display.
