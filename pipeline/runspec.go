@@ -203,10 +203,12 @@ func writeSpecIR(runDir string, workflow *ir.Workflow, manifest *SpecManifest) e
 // writeSpecParams stores the already-redacted params as JSON so a later
 // manifest assembly (the `tracker run-json` backfill, a regenerated manifest)
 // can recover them. No file is written when there are no params — an empty
-// file would claim a param record exists when none was passed.
+// file would claim a param record exists when none was passed — and a stale
+// file from an earlier capture (a resume that carries no params) is removed so
+// the manifest never reports params the run did not use.
 func writeSpecParams(runDir string, params map[string]string) error {
 	if len(params) == 0 {
-		return nil
+		return removeStaleSpecParams(runDir)
 	}
 	data, err := json.MarshalIndent(params, "", "  ")
 	if err != nil {
@@ -215,6 +217,15 @@ func writeSpecParams(runDir string, params map[string]string) error {
 	path := filepath.Join(runDir, SpecParamsFile)
 	if err := writeTightened(path, data); err != nil {
 		return fmt.Errorf("write %s: %w", SpecParamsFile, err)
+	}
+	return nil
+}
+
+// removeStaleSpecParams drops a workflow.params.json left by an earlier capture
+// in the same run dir; a missing file is not an error.
+func removeStaleSpecParams(runDir string) error {
+	if err := os.Remove(filepath.Join(runDir, SpecParamsFile)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove stale %s: %w", SpecParamsFile, err)
 	}
 	return nil
 }

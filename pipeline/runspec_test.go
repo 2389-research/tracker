@@ -139,6 +139,36 @@ func TestWriteSpecArtifactsWritesNoParamsFileWhenEmpty(t *testing.T) {
 	}
 }
 
+// TestWriteSpecArtifactsRemovesStaleParams pins the resume case (#804): a run
+// dir that already holds a params record from an earlier capture is re-captured
+// with no params — the stale file must go, so the manifest does not report
+// params the resumed run did not use.
+func TestWriteSpecArtifactsRemovesStaleParams(t *testing.T) {
+	runDir := filepath.Join(t.TempDir(), "run-resume")
+	writeLog(t, runDir,
+		`{"ts":"2026-01-01T00:00:01.000Z","source":"pipeline","type":"pipeline_completed","terminal_status":"success"}`,
+	)
+	if _, err := WriteSpecArtifacts(runDir, SpecArtifacts{
+		Source: "workflow X\n",
+		Params: map[string]string{"model": "custom"},
+	}); err != nil {
+		t.Fatalf("first WriteSpecArtifacts: %v", err)
+	}
+	if _, err := WriteSpecArtifacts(runDir, SpecArtifacts{Source: "workflow X\n"}); err != nil {
+		t.Fatalf("second WriteSpecArtifacts: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runDir, SpecParamsFile)); !os.IsNotExist(err) {
+		t.Errorf("%s survived an empty-params capture (stat err = %v)", SpecParamsFile, err)
+	}
+	m, err := AssembleRunManifest(runDir, "run-resume")
+	if err != nil {
+		t.Fatalf("AssembleRunManifest: %v", err)
+	}
+	if len(m.Spec.Params) != 0 {
+		t.Errorf("spec.params = %v after an empty-params capture, want none", m.Spec.Params)
+	}
+}
+
 func TestWriteSpecArtifactsContentAddressesInputs(t *testing.T) {
 	runDir := filepath.Join(t.TempDir(), "run2")
 	body := []byte("# Sprint 001\nStand up the skeleton.\n")
