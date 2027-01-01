@@ -479,8 +479,10 @@ workflow BuildProductWithSuperspec
     ApprovePlan -> CommitScaffold  label: "approve"
     CommitScaffold -> AbortRun  when ctx.outcome = fail
     CommitScaffold -> SetupPhase1Worktrees
-    ApprovePlan -> BuildPlan  label: "adjust"  restart: true
+    ApprovePlan -> BuildPlan  label: "adjust"  when ctx.preferred_label = adjust  restart: true
     ApprovePlan -> Done  label: "reject"
+    # #801: unmatched freeform reply is plan feedback — re-plan (adjust).
+    ApprovePlan -> BuildPlan  label: "other"  restart: true
 
     # Phase 2: Foundation (A + B parallel)
     SetupPhase1Worktrees -> AbortRun  when ctx.outcome = fail
@@ -536,8 +538,10 @@ workflow BuildProductWithSuperspec
     # #646 5c: merge-conflict recovery. RetryMerge prints the exact marker
     # for the phase recorded by the failed merge (endswith — #640 A3); the
     # unconditional fallback is the terminal (safe: not a loop target).
-    MergeConflict -> AbortRun  label: "abandon"
+    MergeConflict -> AbortRun  label: "abandon"  when ctx.preferred_label = abandon
     MergeConflict -> RetryMerge  label: "retry"
+    # #801: unmatched freeform text routes to the gate's default (abandon).
+    MergeConflict -> AbortRun  label: "other"
     RetryMerge -> MergePhase1  when ctx.tool_stdout endswith retry-merge-phase1  restart: true
     RetryMerge -> MergePhase2  when ctx.tool_stdout endswith retry-merge-phase2  restart: true
     RetryMerge -> MergePhase4  when ctx.tool_stdout endswith retry-merge-phase4  restart: true
@@ -573,10 +577,12 @@ workflow BuildProductWithSuperspec
     # read), so both must agree or an unattended run ships red final gates.
     # Routed to the AbortRun terminal so the run ends `fail` — a gate edge
     # straight to Done would end it `success`.
-    EscalateToHuman -> AbortRun  label: "abandon"
+    EscalateToHuman -> AbortRun  label: "abandon"  when ctx.preferred_label = abandon
     # "accept" overrides the failed goal gate (#348 defect 2): the run completes
     # as validation_overridden instead of the gate re-running. Routing unchanged.
     EscalateToHuman -> Cleanup  label: "accept"  override: true
+    # #801: unmatched freeform text routes to the gate's default (abandon).
+    EscalateToHuman -> AbortRun  label: "other"
     Cleanup -> AbortRun  when ctx.outcome = fail
     Cleanup -> FinalCommit
     # #656: exhaustive conditional edges — success ends the run, a genuine

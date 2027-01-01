@@ -108,9 +108,9 @@ jsonld:
         how to look at it, merge it or open a PR. Nothing is merged or pushed.</li>
       <li><strong>revise</strong> asks what to change and tries again, up to three times.
         The gate's labels are <code>approve</code>, <code>revise</code> and <code>reject</code>; a
-        reply that matches none of them does not fall back to revise. The gate declares no
-        <code>other</code>-labeled edge, so since v0.83.0 the run halts <code>fail</code> with the
-        worktree and branch kept (<a href="https://github.com/2389-research/tracker/issues/721">#721</a>).</li>
+        reply that matches none of them takes the gate's <code>other</code>-labeled edge to
+        <code>AskRevision</code>, so typed text is treated as revision feedback
+        (<a href="https://github.com/2389-research/tracker/issues/801">#801</a>).</li>
       <li><strong>reject</strong> removes the worktree and branch.</li>
     </ul>
     <p>

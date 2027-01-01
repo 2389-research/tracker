@@ -56,6 +56,30 @@
         "visited": ["ApplyWinner", "AbortRun"],
         "not_visited": ["FinalBuild", "EscalateToHuman", "CommitFinal"]
       }
+    },
+    {
+      "name": "#801: unmatched freeform at ApproveSpec — other loops back to WriteSpec",
+      "scenario": {"ApproveSpec.preferred_label": "other"},
+      "expect": {
+        "immediately_after": {"ApproveSpec": "WriteSpec"},
+        "path_contains": ["WriteSpec", "ApproveSpec", "WriteSpec"]
+      }
+    },
+    {
+      "name": "#801: unmatched freeform at AllCandidatesRed — other routes to AbortRun",
+      "scenario": {"CaptureAndTest.outcome": "fail", "CaptureAndTest.tool_stdout": "all-candidates-red", "AllCandidatesRed.preferred_label": "other"},
+      "expect": {
+        "visited": ["CaptureAndTest", "AllCandidatesRed", "AbortRun"],
+        "not_visited": ["CrossCritique", "EscalateToHuman", "CommitFinal"]
+      }
+    },
+    {
+      "name": "#801: unmatched freeform at EscalateToHuman — other routes to AbortRun",
+      "scenario": {"CaptureAndTest.tool_stdout": "candidates-captured", "FinalBuild.outcome": "fail", "EscalateToHuman.preferred_label": "other"},
+      "expect": {
+        "visited": ["FinalBuild", "EscalateToHuman", "AbortRun"],
+        "not_visited": ["CommitFinal"]
+      }
     }
   ]
 }

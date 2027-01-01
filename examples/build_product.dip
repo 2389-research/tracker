@@ -825,8 +825,11 @@ workflow BuildProduct
     ShowPlan -> AbortRun  when ctx.outcome = fail
     ShowPlan -> ApprovePlan
     ApprovePlan -> PickNextMilestone  label: "approve"
-    ApprovePlan -> Decompose  label: "adjust"  restart: true
+    ApprovePlan -> Decompose  label: "adjust"  when ctx.preferred_label = adjust  restart: true
     ApprovePlan -> Done  label: "reject"
+    # #801: an unmatched freeform reply is plan feedback — re-plan, as the
+    # prompt's adjust option says.
+    ApprovePlan -> Decompose  label: "other"  restart: true
 
     # Build loop: pick → implement → test → verify → mark done → pick next
     #
@@ -871,10 +874,12 @@ workflow BuildProduct
     Implement -> EscalateMilestone
     # #318 operator-decision routes. stop/abandon are listed BEFORE continue so
     # the freeform labels[0] fallback (if `default` were ever dropped) is safe.
-    OperatorDecision -> EscalateMilestone      label: "stop"
+    OperatorDecision -> EscalateMilestone      label: "stop"  when ctx.preferred_label = stop
     OperatorDecision -> AbortRun               label: "abandon"
     OperatorDecision -> CommitIfDirty          label: "commit_advance"
     OperatorDecision -> ContinueWithMoreTurns  label: "continue"
+    # #801: unmatched freeform text routes to the gate's named default (stop).
+    OperatorDecision -> EscalateMilestone      label: "other"
     # Capped warm-retry: success re-enters Implement (warm, bumped MaxTurns);
     # cap-exhausted (fail) escalates instead of looping forever. The trailing
     # unconditional -> EscalateMilestone is the strict-failure catch-all (mirrors
@@ -954,7 +959,7 @@ workflow BuildProduct
     # it is an AUDITED override: EventValidationOverridden fires and the run
     # completes validation_overridden, never a clean success — so an
     # --auto-approve run over a red milestone can't pass for a green one.
-    EscalateMilestone -> MarkMilestoneDone  label: "mark done"  override: true
+    EscalateMilestone -> MarkMilestoneDone  label: "mark done"  when ctx.preferred_label = "mark done"  override: true
     EscalateMilestone -> Implement  label: "retry"  restart: true
     # #392/#730: "accept" means "operator has decided to ship what exists,
     # stop building more milestones" — but it must NOT ship UNVERIFIED. The
@@ -977,6 +982,9 @@ workflow BuildProduct
     # (mirrors MarkMilestoneDone -> PickNextMilestone).
     EscalateMilestone -> ClearStaleReviews  label: "accept"  restart: true
     EscalateMilestone -> AbortRun  label: "abandon"
+    # #801: unmatched freeform text routes to the gate's default (mark done),
+    # keeping the audited override the default carries.
+    EscalateMilestone -> MarkMilestoneDone  label: "other"  override: true
 
     # Cross-review
     # ClearStaleReviews wipes prior-round reports before fan-out so the
@@ -1052,19 +1060,24 @@ workflow BuildProduct
     # -> Done ends the run `success` (the gate's own outcome is success and
     # Done is the exit), which is exactly what an abandoned build must never
     # report.
-    EscalateVerification -> AbortRun  label: "abandon"
+    EscalateVerification -> AbortRun  label: "abandon"  when ctx.preferred_label = abandon
     EscalateVerification -> ResetReviewBudget  label: "retry"
     EscalateVerification -> Cleanup  label: "accept"  override: true
+    # #801: unmatched freeform text routes to the gate's default (abandon).
+    EscalateVerification -> AbortRun  label: "other"
 
     # Review escalation — reviewers still object to a GREEN build after the
     # re-review budget ran out; the human decides for the whole build.
     # "accept" is an audited override: the run completes as
     # validation_overridden instead of success. Routing to Cleanup is unchanged.
-    EscalateReview -> Cleanup  label: "accept"  override: true
+    EscalateReview -> Cleanup  label: "accept"  when ctx.preferred_label = accept  override: true
     EscalateReview -> ResetReviewBudget  label: "retry"
     ResetReviewBudget -> AbortRun  when ctx.outcome = fail
     ResetReviewBudget -> Decompose  restart: true
     EscalateReview -> AbortRun  label: "abandon"
+    # #801: unmatched freeform text routes to the gate's default (accept),
+    # keeping the audited override the default carries.
+    EscalateReview -> Cleanup  label: "other"  override: true
 
     Cleanup -> AbortRun  when ctx.outcome = fail
     Cleanup -> FinalCommit

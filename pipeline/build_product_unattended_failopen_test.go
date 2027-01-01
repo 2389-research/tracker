@@ -138,8 +138,8 @@ func TestBuildProductEscalateVerificationGateShape(t *testing.T) {
 		t.Errorf("EscalateVerification default = %q, want abandon — the unattended default must not ship an unverified build", def)
 	}
 	labels := collectLabels(g, "EscalateVerification")
-	if len(labels) != 3 || labels[0] != "abandon" {
-		t.Errorf("EscalateVerification labels = %v, want abandon FIRST then retry/accept (labels[0] is the freeform fallback)", labels)
+	if len(labels) != 4 || labels[0] != "abandon" || labels[3] != "other" {
+		t.Errorf("EscalateVerification labels = %v, want abandon FIRST then retry/accept/other (labels[0] is the freeform fallback; #801)", labels)
 	}
 	if !hasLabeledEdgeTo(g, "EscalateVerification", "AbortRun", "abandon") {
 		t.Error("EscalateVerification abandon must route to the AbortRun fail terminal (a bare -> Done ends the run success)")

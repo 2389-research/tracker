@@ -65,6 +65,23 @@
       "expect": {
         "visited": ["Commit", "AbortRun"]
       }
+    },
+    {
+      "name": "free text at ReviewDiff — the other edge routes to AskRevision as feedback",
+      "scenario": {"graph.params.change": "fix the README typo", "ReviewDiff.preferred_label": "other", "CheckReviseBudget.tool_stdout": "revise-exhausted", "FinalDecision.preferred_label": "approve"},
+      "expect": {
+        "status": "success",
+        "visited": ["ReviewDiff", "AskRevision", "CheckReviseBudget", "FinalDecision", "Commit"],
+        "not_visited": ["Discard", "AbortRun"]
+      }
+    },
+    {
+      "name": "free text at FinalDecision — the other edge routes to AbortRun and keeps the work",
+      "scenario": {"graph.params.change": "fix the README typo", "ReviewDiff.preferred_label": "revise", "CheckReviseBudget.tool_stdout": "revise-exhausted", "FinalDecision.preferred_label": "other"},
+      "expect": {
+        "visited": ["ReviewDiff", "CheckReviseBudget", "FinalDecision", "AbortRun"],
+        "not_visited": ["Commit", "Discard"]
+      }
     }
   ]
 }

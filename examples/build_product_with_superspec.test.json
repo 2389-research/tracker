@@ -151,6 +151,60 @@
           "FinalCommit"
         ]
       }
+    },
+    {
+      "name": "#801: unmatched freeform at ApprovePlan — other loops back to BuildPlan",
+      "scenario": {
+        "ApprovePlan.preferred_label": "other"
+      },
+      "expect": {
+        "immediately_after": {
+          "ApprovePlan": "BuildPlan"
+        },
+        "path_contains": [
+          "BuildPlan",
+          "ApprovePlan",
+          "BuildPlan"
+        ]
+      }
+    },
+    {
+      "name": "#801: unmatched freeform at EscalateToHuman — other routes to AbortRun",
+      "scenario": {
+        "FinalGates.outcome": "fail",
+        "EscalateToHuman.preferred_label": "other"
+      },
+      "expect": {
+        "visited": [
+          "FinalGates",
+          "EscalateToHuman",
+          "AbortRun"
+        ],
+        "not_visited": [
+          "Cleanup",
+          "FinalCommit"
+        ]
+      }
+    },
+    {
+      "name": "#801: unmatched freeform at MergeConflict — other routes to AbortRun",
+      "scenario": {
+        "MergePhase1.outcome": "fail",
+        "MergeConflict.preferred_label": "other"
+      },
+      "expect": {
+        "visited": [
+          "MergePhase1",
+          "MergeConflict",
+          "AbortRun"
+        ],
+        "not_visited": [
+          "GatePhase1",
+          "EscalateToHuman",
+          "Cleanup",
+          "FinalCommit"
+        ]
+      }
     }
   ]
 }
