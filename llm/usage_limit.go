@@ -5,19 +5,8 @@ package llm
 import (
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 )
-
-// usageLimitSignals mark a Claude subscription usage-limit — a rolling/weekly
-// plan cap ("you've reached your usage limit, resets at …") that clears on a
-// schedule. The discriminator is the phrase "usage limit": a plain per-minute
-// rate limit says "rate limit"/"too many requests", and credit/quota exhaustion
-// (IsBillingError) says "credit balance"/"insufficient_quota"/"quota exceeded" —
-// none of which contain it.
-var usageLimitSignals = []string{
-	"usage limit",
-}
 
 // IsUsageLimit reports whether err is a subscription usage-limit signal — the
 // RECOVERABLE "you've hit your plan's cap, it resets at X" condition. It is a
@@ -35,15 +24,13 @@ func IsUsageLimit(err error) bool {
 	return hasUsageLimitSignal(err.Error())
 }
 
-// hasUsageLimitSignal reports whether msg carries one of the usageLimitSignals.
+// hasUsageLimitSignal reports whether msg carries the usage-limit phrase of the
+// shared signalPhrases table (llm/errors.go). The discriminator is the phrase
+// "usage limit": a plain per-minute rate limit says "rate limit"/"too many
+// requests", and credit/quota exhaustion (IsBillingError) says "credit
+// balance"/"insufficient_quota"/"quota exceeded" — none of which contain it.
 func hasUsageLimitSignal(msg string) bool {
-	m := strings.ToLower(msg)
-	for _, s := range usageLimitSignals {
-		if strings.Contains(m, s) {
-			return true
-		}
-	}
-	return false
+	return hasSignal(msg, kindUsageLimit)
 }
 
 // resetTimestampRe matchers extract the reset/resume-after time a usage-limit

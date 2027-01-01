@@ -315,34 +315,89 @@ func errorFor429(base ProviderError) error {
 	return &RateLimitError{ProviderError: base}
 }
 
-// exhaustionPhrases mark credit or quota exhaustion wherever they appear.
-// "too low to access" is Anthropic's credit-balance wording.
-var exhaustionPhrases = []string{
-	"insufficient_quota",
-	"insufficient quota",
-	"credit balance",
-	"too low to access",
-	"billing hard limit",
-	"credits are depleted", // Gemini: "Your prepayment credits are depleted" (429 RESOURCE_EXHAUSTED) — #722
-}
-
 // rateLimitMarkers mark a per-minute throttle. Gemini's 429 text is OpenAI's
 // exhausted-quota wording plus a link to its rate-limits page and, in its
-// body, the RESOURCE_EXHAUSTED status, so the wording counts as exhaustion only
-// without one of these.
+// body, the RESOURCE_EXHAUSTED status, so a signalPhrase marked
+// onlyOutsideRateLimit counts as exhaustion only without one of these.
 var rateLimitMarkers = []string{"rate-limit", "rate limit", "per minute", "retry in", "resource_exhausted"}
+
+// signalKind names the text classifiers a signalPhrase entry feeds.
+type signalKind uint8
+
+const (
+	// kindBilling feeds hasBillingSignal (IsBillingError, errorForUnclassified):
+	// the message reports credit/quota exhaustion, so the run pauses for credit.
+	kindBilling signalKind = 1 << iota
+	// kindExhaustion feeds isExhaustionText (errorFor429, errorForRetryableText):
+	// a 429 with this text is account exhaustion, not a rate limit to retry.
+	kindExhaustion
+	// kindUsageLimit feeds hasUsageLimitSignal (IsUsageLimit, errorForRetryableText):
+	// the message reports a subscription usage-limit cap that resets on a schedule.
+	kindUsageLimit
+)
+
+// signalPhrase is one entry of signalPhrases: a lowercase substring and the
+// classifiers it feeds.
+type signalPhrase struct {
+	text  string
+	kinds signalKind
+	// onlyOutsideRateLimit drops the phrase from isExhaustionText when the
+	// message also carries a rateLimitMarker. It never narrows hasBillingSignal
+	// or hasUsageLimitSignal. Gemini sends OpenAI's "exceeded your current
+	// quota" wording on a per-minute 429, so that wording is exhaustion text
+	// only without a marker.
+	onlyOutsideRateLimit bool
+}
+
+// signalPhrases is the one table of lowercase substrings that mark an account
+// limit: credit/quota exhaustion or a subscription usage limit. Add a
+// provider's new wording here, once, and name the classifiers it feeds.
+// "too low to access" is Anthropic's credit-balance wording; "credits are
+// depleted" is Gemini's (429 RESOURCE_EXHAUSTED, #722); "quota exceeded" feeds
+// only hasBillingSignal because Gemini uses a bare "Quota exceeded" for its
+// per-minute 429 limit.
+var signalPhrases = []signalPhrase{
+	{text: "insufficient_quota", kinds: kindBilling | kindExhaustion},
+	{text: "insufficient quota", kinds: kindBilling | kindExhaustion},
+	{text: "credit balance", kinds: kindBilling | kindExhaustion},
+	{text: "too low to access", kinds: kindBilling | kindExhaustion},
+	{text: "billing hard limit", kinds: kindExhaustion},
+	{text: "credits are depleted", kinds: kindExhaustion},
+	{text: "quota exceeded", kinds: kindBilling},
+	{text: "exceeded your current quota", kinds: kindBilling | kindExhaustion, onlyOutsideRateLimit: true},
+	{text: "usage limit", kinds: kindUsageLimit},
+}
 
 // isExhaustionText reports whether an error's text signals account credit or
 // quota exhaustion (a non-retryable, pausable condition) rather than a rate
-// limit: one of the exhaustionPhrases, or OpenAI's "exceeded your current
-// quota" without a rateLimitMarker. A bare "quota exceeded" never counts:
-// Gemini uses it for per-minute limits.
+// limit: a signalPhrases entry marked kindExhaustion that the rate-limit
+// context does not hold back. A bare "quota exceeded" never counts: Gemini
+// uses it for per-minute limits.
 func isExhaustionText(msg string) bool {
+	return hasSignal(msg, kindExhaustion)
+}
+
+// hasSignal reports whether msg (case-insensitive) carries a signalPhrases
+// entry that feeds kind. Callers pass one kind.
+func hasSignal(msg string, kind signalKind) bool {
 	m := strings.ToLower(msg)
-	if containsAny(m, exhaustionPhrases) {
-		return true
+	rateLimited := containsAny(m, rateLimitMarkers)
+	for _, p := range signalPhrases {
+		if p.kinds&kind != 0 && p.matches(m, kind, rateLimited) {
+			return true
+		}
 	}
-	return strings.Contains(m, "exceeded your current quota") && !containsAny(m, rateLimitMarkers)
+	return false
+}
+
+// matches reports whether the lowercased message m carries the phrase for
+// classifier kind. A onlyOutsideRateLimit phrase does not match exhaustion
+// text when the message also carries a rateLimitMarker.
+func (p signalPhrase) matches(m string, kind signalKind, rateLimited bool) bool {
+	if !strings.Contains(m, p.text) {
+		return false
+	}
+	return !(kind == kindExhaustion && p.onlyOutsideRateLimit && rateLimited)
 }
 
 // containsAny reports whether s contains any of subs.

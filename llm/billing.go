@@ -9,20 +9,6 @@ import (
 	"strings"
 )
 
-// billingSignals are lowercase substrings that mark a provider credit/quota
-// exhaustion. Anthropic surfaces credit exhaustion as a generic
-// invalid_request_error, so message text — not just the error type — must be
-// inspected. These mirror the claude-code backend's isCreditError plus the
-// OpenAI/compat insufficient_quota signal.
-var billingSignals = []string{
-	"credit balance",
-	"too low to access",
-	"insufficient_quota",
-	"insufficient quota",
-	"quota exceeded",
-	"exceeded your current quota",
-}
-
 // IsBillingError reports whether err is a provider credit/quota exhaustion — a
 // recoverable operational condition ("add funds and retry"), distinct from a
 // code bug, an auth failure, or a bad request. It matches the typed
@@ -49,15 +35,12 @@ func IsBillingError(err error) bool {
 	return hasBillingSignal(err.Error())
 }
 
-// hasBillingSignal reports whether msg carries one of the billingSignals.
+// hasBillingSignal reports whether msg carries a phrase of the billing kind in
+// the shared signalPhrases table (llm/errors.go). Anthropic surfaces credit
+// exhaustion as a generic invalid_request_error, so message text — not just the
+// error type — must be inspected.
 func hasBillingSignal(msg string) bool {
-	m := strings.ToLower(msg)
-	for _, s := range billingSignals {
-		if strings.Contains(m, s) {
-			return true
-		}
-	}
-	return false
+	return hasSignal(msg, kindBilling)
 }
 
 // BillingHelp returns an actionable, account-attributed message for a billing
