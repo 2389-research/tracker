@@ -252,7 +252,14 @@ first, then the small fix.
    the CLI transport silently drops the free-text "other" answer on choice
    gates (tui-transport F5.1/F5.3).
 8. **`scenario-extraction/RunScenarios.sh:4` re-introduces the #646
-   zero-scenario pass** (examples-shell F2.3).
+   zero-scenario pass** — its empty-set guard tests `ls -A .scratch/` rather
+   than `pass+fail == 0`, so a WriteScenarios that produced no scenario files
+   can still print `scenarios_pass`. Its graph edge also compares the whole
+   stdout with equality (`scenario-extraction.dip:62-63`: `ctx.tool_stdout =
+   scenarios_pass`) while the script prints a `Results: …` line before the
+   marker, so even a genuine pass never matches and always falls through to
+   `FixScenarioFailures`. Fix both the guard and the operator (`endswith`,
+   as the sibling copies use). (examples-shell F2.3)
 
 ---
 
@@ -263,11 +270,11 @@ first, then the small fix.
 | # | item | slice | cost | why now |
 |---|---|---|---|---|
 | 1 | `Graph.clone()` shared by both clones (fixes #1 in the bug list) | pipeline-core 1.1 | S | latent bug + removes the drop-on-clone class |
-| 2 | `Engine.emit` stamps `RunID`; delete the 53 manual stamps + `stampRunID` | pipeline-core | S | one edit, event attribution |
+| 2 | `Engine.emit` stamps `RunID`; delete the 53 manual stamps — but keep `stampRunID` for handler-originated events, which bypass `Engine.emit` (`HumanHandler.emit`, `human_gate_events.go:78-88`), or route them through a run-aware stamper; fix the stale comment that says `Engine.emit` stamps it | pipeline-core | S | one edit, event attribution |
 | 3 | One child-pipeline run path (`runChildGraph`) for subgraph + manager_loop | handlers S1 | M | fixes the run-ID bug and five missing options in one edit |
-| 4 | `baseRunConfig()` for `run`/`runTUI`; delete `cmd/tracker/llm_client_needs.go` | root-cli 1/2 | S | 18 fields wired in one place; one policy owner |
+| 4 | `baseRunConfig()` for `run`/`runTUI`; the CLI's `llm_client_needs.go` policy copy can go only if `runTUI`'s early client resolution (`run.go:353-370`, needed for native autopilot) is preserved | root-cli 1/2 | S | 18 fields wired in one place; one policy owner |
 | 5 | Open-enum status literals → `pipeline.Outcome*` + `TerminalStatus` helpers | root-cli K1/K2 | S | the repo's own §2 rule |
-| 6 | Merge the two billing/exhaustion phrase tables + one contains-any | llm F10 | S | one edit point for quota wording |
+| 6 | Merge the two billing/exhaustion phrase tables + one contains-any — keep the context-specific rules (`isExhaustionText` deliberately excludes bare `quota exceeded` for a retryable Gemini 429 per-minute limit; `billingSignals` includes it) | llm F10 | S | one edit point for quota wording |
 | 7 | One provider stream-error classifier (anthropic/google usage-limit becomes `UsageLimitError`) | llm F27 | S–M | closes a real misclassification |
 | 8 | Tool-name tables → exported consts / capability interfaces + agreement test | agent S-1 | M | fixes the dead `"grep"` case + drift pin |
 | 9 | One `emitError` helper; `formatErrorLine` renders `Text`; carry `Turn` | agent K-1/X-1 | S | 6 error events become visible |
