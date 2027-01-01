@@ -35,7 +35,7 @@ Every task MUST be a markdown checkbox with a task ID:
   ...
 
 ## IRON RULES
-- NEVER write 'implement the logic', 'add appropriate', 'write a complete implementation', 'add validation logic', or 'TODO'. Every function body must be written out in full.
+- NEVER write 'implement the logic', 'add appropriate', 'write a complete implementation', 'add validation', or 'TODO'. Every function body must be written out in full.
 - NEVER write tautological tests. A test that asserts `width() == 16` is WRONG if width should be computed from content. Test the BEHAVIOR, not hardcoded values.
 - Every requirement in the design brief MUST have a corresponding task AND test. If the design brief says 'render X in the bottom-right', there must be a test that asserts X is rendered.
 - Each step is ONE action (2-5 minutes). 'Write test' and 'run test' are separate steps.

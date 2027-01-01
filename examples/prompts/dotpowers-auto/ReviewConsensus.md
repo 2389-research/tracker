@@ -13,10 +13,10 @@ Synthesize all reviews and cross-critiques into a single final verdict.
 ## Verdict Rules
 - **SUCCESS:** No Critical issues. No more than 2 Important issues (and they're minor). Ship it.
 - **RETRY:** Critical issues found OR 3+ Important issues. Route back to implementation for fixes.
-- **FAIL:** Fundamental architectural problems that can't be fixed incrementally. Route to failure summary.
+- **FAIL:** Fundamental architectural problems that can't be fixed incrementally. Escalate.
 
 ## Output
 State your verdict clearly:
 outcome=success — ready to ship
 outcome=retry — needs fixes (list them)
-outcome=fail — blocked, route to failure summary
+outcome=fail — blocked, escalate

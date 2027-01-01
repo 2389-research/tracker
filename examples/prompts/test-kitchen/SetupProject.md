@@ -24,7 +24,7 @@ Initialize the project based on the plan's tech stack section.
    - (adapt as needed)
 4. Configure pre-commit hooks if the ecosystem supports it
 5. Create initial directory structure per the plan
-6. Ensure .gitignore exists and includes at minimum: .env, .tracker/, *.bak, __pycache__/, .mypy_cache/, .ruff_cache/, node_modules/, target/, .cookoff/
+6. Ensure .gitignore exists and includes at minimum: .env, .tracker/, *.bak, __pycache__/, .mypy_cache/, .ruff_cache/, node_modules/, target/, .scratch/, .cookoff/
 7. Run the test command to verify it works (even with 0 tests)
 8. Commit: git add -A && git commit -m 'chore(setup): initialize project with deps and tooling'
 

@@ -7,6 +7,7 @@ package pipeline
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +55,12 @@ func TestDotpowersFamilyRunScenariosRoutesOnLastLine(t *testing.T) {
 		{"scenario-testing.dip", "=== Running: .scratch/scenario_a.sh ===\nPASS: .scratch/scenario_a.sh\nResults: 1 passed, 0 failed\nscenarios_pass", "ExtractScenarioPatterns"},
 		{"scenario-testing.dip", "=== Running: .scratch/scenario_a.sh ===\nFAIL: .scratch/scenario_a.sh\nResults: 0 passed, 1 failed\nscenarios_fail", "FixScenarioFailures"},
 		{"scenario-testing.dip", "ERROR: no .scratch/scenario_* files — WriteScenarios produced nothing to validate\nscenarios_fail", "FixScenarioFailures"},
+		// #835: the scenario-extraction subgraph shipped the same body with the
+		// pre-#646 `= scenarios_pass` edge and an `ls -A .scratch/` guard, so a
+		// WriteScenarios pass that validated nothing routed to extraction.
+		{"subgraphs/scenario-extraction.dip", "=== Running: .scratch/scenario_a.sh ===\nPASS: .scratch/scenario_a.sh\nResults: 1 passed, 0 failed\nscenarios_pass", "ExtractScenarioPatterns"},
+		{"subgraphs/scenario-extraction.dip", "=== Running: .scratch/scenario_a.sh ===\nFAIL: .scratch/scenario_a.sh\nResults: 0 passed, 1 failed\nscenarios_fail", "FixScenarioFailures"},
+		{"subgraphs/scenario-extraction.dip", "ERROR: no .scratch/scenario_* files — WriteScenarios produced nothing to validate\nscenarios_fail", "FixScenarioFailures"},
 		{"kitchen-sink.dip", "=== Running .scratch/scenario_a.py ===\nResults: 1 passed, 0 failed\nscenarios_pass", "ExtractScenarioPatterns"},
 		{"kitchen-sink.dip", "=== Running .scratch/scenario_a.py ===\nscenarios_fail_1_of_2", "FixScenarioFailures"},
 		{"kitchen-sink.dip", "ERROR: no .scratch/scenario_* files — WriteScenarios produced nothing to validate\nscenarios_fail_none_found", "FixScenarioFailures"},
@@ -63,6 +70,55 @@ func TestDotpowersFamilyRunScenariosRoutesOnLastLine(t *testing.T) {
 		if got := routeFrom(t, g, "RunScenarios", "success", tc.stdout); got != tc.want {
 			t.Errorf("%s RunScenarios stdout %q routed to %s, want %s", tc.dip, tc.stdout, got, tc.want)
 		}
+	}
+}
+
+// TestRunScenariosEdgesMatchTheLastLine pins the operator half of #646 item 11
+// (#835, audit F5.4): every RunScenarios edge in the dotpowers family and its
+// scenario-extraction subgraph routes on `endswith`, never on an exact `=` of
+// the whole stdout. The scripts print a `Results:` line before the marker, so
+// an `=` edge silently never matches and the run falls through to the failure
+// route — the same defect re-appearing in a sibling copy.
+func TestRunScenariosEdgesMatchTheLastLine(t *testing.T) {
+	// Every example .dip that carries a RunScenarios node — the glob keeps a
+	// new workflow from shipping the `=` edge unnoticed.
+	var paths []string
+	for _, pattern := range []string{"*.dip", "subgraphs/*.dip"} {
+		matches, err := filepath.Glob(filepath.Join("..", "examples", pattern))
+		if err != nil {
+			t.Fatalf("glob %s: %v", pattern, err)
+		}
+		paths = append(paths, matches...)
+	}
+	checked := 0
+	for _, path := range paths {
+		name, err := filepath.Rel(filepath.Join("..", "examples"), path)
+		if err != nil {
+			t.Fatalf("rel %s: %v", path, err)
+		}
+		t.Run(name, func(t *testing.T) {
+			g := loadExampleWorkflow(t, name)
+			if _, ok := g.Nodes["RunScenarios"]; !ok {
+				return // workflow without the scenario step
+			}
+			checked++
+			guarded := 0
+			for _, e := range g.OutgoingEdges("RunScenarios") {
+				if e.Condition == "" || !strings.Contains(e.Condition, "tool_stdout") {
+					continue // fallback/loop edge, no marker condition
+				}
+				guarded++
+				if !strings.Contains(e.Condition, "endswith") {
+					t.Errorf("RunScenarios -> %s guards on %q; must match the last line with endswith", e.To, e.Condition)
+				}
+			}
+			if guarded == 0 {
+				t.Errorf("RunScenarios has no tool_stdout-guarded edge")
+			}
+		})
+	}
+	if checked == 0 {
+		t.Fatalf("no example .dip with a RunScenarios node found under %v", paths)
 	}
 }
 

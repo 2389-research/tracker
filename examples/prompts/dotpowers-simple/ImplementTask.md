@@ -69,7 +69,7 @@ Before finishing, honestly assess:
 - 'Test is hard to write = design unclear' — listen to the test.
 
 ## When Re-entered After Review Failure
-If context shows a previous spec review failed:
+If context shows a previous spec or quality review failed:
 1. Read the review feedback CAREFULLY before touching code
 2. Verify each finding against the actual codebase — reviewers can be wrong
 3. For valid findings: fix them. For invalid findings: document why they're wrong.

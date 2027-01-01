@@ -16,4 +16,4 @@ The current task has failed implementation AND debugging. Rethink the approach.
 
 ## Output
 outcome=success if task successfully replanned
-outcome=fail if the problem is fundamental and needs human input
+outcome=fail if the problem is fundamental and needs escalation
