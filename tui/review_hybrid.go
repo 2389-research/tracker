@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/2389-research/tracker/pipeline"
 )
 
 // ReviewHybridContent shows a glamour-rendered scrollable viewport with
@@ -65,7 +67,7 @@ func NewReviewHybridContent(label, context string, labels []string, defaultLabel
 // buildReviewHybridMarkdown combines label and context into a single markdown string.
 func buildReviewHybridMarkdown(label, context string) string {
 	if label != "" && context != "" {
-		return label + "\n\n---\n\n" + context
+		return label + pipeline.GatePromptSeparator + "\n" + context
 	}
 	if label != "" {
 		return label

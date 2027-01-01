@@ -11,6 +11,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/2389-research/tracker/pipeline"
 )
 
 // Layout constants for the dashboard grid.
@@ -440,12 +442,7 @@ func buildFreeformContent(m MsgGateFreeform, width, height int) ModalContent {
 
 // buildLabeledFreeformContent builds a freeform content with labeled options.
 func buildLabeledFreeformContent(m MsgGateFreeform, width, height int) ModalContent {
-	label := m.Prompt
-	context := ""
-	if idx := strings.Index(label, "\n\n---\n"); idx >= 0 {
-		context = label[idx+6:]
-		label = label[:idx]
-	}
+	label, context := pipeline.SplitGatePrompt(m.Prompt)
 	if len(context) > 200 || strings.Count(context, "\n") > 5 {
 		return NewReviewHybridContent(label, context, m.Labels, m.Default, m.ReplyCh, width, height)
 	}

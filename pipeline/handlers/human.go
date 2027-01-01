@@ -316,7 +316,7 @@ func (h *HumanHandler) resolveHumanPrompt(node *pipeline.Node, pctx *pipeline.Pi
 	}
 
 	if lastResp, ok := pctx.Get(pipeline.ContextKeyLastResponse); ok && lastResp != "" {
-		prompt = prompt + "\n\n---\n" + lastResp
+		prompt = prompt + pipeline.GatePromptSeparator + lastResp
 	}
 
 	return withGateStatusPrompt(node, pctx, appendGateAttachmentsPrompt(node, pctx, prompt))

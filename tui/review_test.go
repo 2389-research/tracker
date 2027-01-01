@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/2389-research/tracker/pipeline"
 )
 
-func TestSplitPromptAndPlan(t *testing.T) {
+func TestSplitGatePrompt(t *testing.T) {
 	tests := []struct {
 		name      string
 		input     string
@@ -20,7 +22,7 @@ func TestSplitPromptAndPlan(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			label, plan := splitPromptAndPlan(tt.input)
+			label, plan := pipeline.SplitGatePrompt(tt.input)
 			if label != tt.wantLabel {
 				t.Errorf("label: got %q, want %q", label, tt.wantLabel)
 			}

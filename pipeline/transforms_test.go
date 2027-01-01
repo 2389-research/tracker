@@ -288,3 +288,26 @@ func TestInjectPipelineContext_CapRespectsUTF8Boundaries(t *testing.T) {
 		t.Fatalf("capped injection produced invalid UTF-8")
 	}
 }
+
+func TestSplitGatePrompt(t *testing.T) {
+	tests := []struct {
+		name      string
+		input     string
+		wantLabel string
+		wantBody  string
+	}{
+		{"with separator", "Review this\n\n---\nThe plan content", "Review this", "The plan content"},
+		{"no separator", "Just a prompt", "", "Just a prompt"},
+		{"empty", "", "", ""},
+		{"separator only", GatePromptSeparator, "", ""},
+		{"multiple separators split on first", "label\n\n---\nbody\n\n---\nrest", "label", "body\n\n---\nrest"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			label, body := SplitGatePrompt(tt.input)
+			if label != tt.wantLabel || body != tt.wantBody {
+				t.Errorf("SplitGatePrompt(%q) = (%q, %q), want (%q, %q)", tt.input, label, body, tt.wantLabel, tt.wantBody)
+			}
+		})
+	}
+}

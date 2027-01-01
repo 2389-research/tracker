@@ -12,6 +12,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/2389-research/tracker/pipeline"
 )
 
 // longPromptThreshold is the line count above which we use the split-pane
@@ -51,7 +53,7 @@ func NewReviewContent(prompt string, replyCh chan<- string, width, height int) *
 	}
 
 	// Split prompt into the gate label and the plan content.
-	label, plan := splitPromptAndPlan(prompt)
+	label, plan := pipeline.SplitGatePrompt(prompt)
 
 	// Render plan as markdown via glamour.
 	vpWidth := width - 4
@@ -206,15 +208,6 @@ func (r *ReviewContent) View() string {
 	sb.WriteString(Styles.Muted.Render("ctrl+s submit  esc cancel  pgup/pgdn scroll"))
 
 	return sb.String()
-}
-
-// splitPromptAndPlan separates the gate label from the appended plan content.
-// The human handler joins them with "\n\n---\n".
-func splitPromptAndPlan(prompt string) (label, plan string) {
-	if idx := strings.Index(prompt, "\n\n---\n"); idx >= 0 {
-		return prompt[:idx], prompt[idx+6:]
-	}
-	return "", prompt
 }
 
 // renderMarkdownForReview renders markdown via glamour for the review viewport.

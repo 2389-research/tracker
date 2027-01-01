@@ -939,7 +939,7 @@ func prependContextSummary(prompt string, compacted map[string]string, fidelity 
 		return prompt
 	}
 
-	return strings.Join(sections, "\n\n") + "\n\n---\n\n" + prompt
+	return strings.Join(sections, "\n\n") + pipeline.GatePromptSeparator + "\n" + prompt
 }
 
 // transcriptCollector and buildSessionStats are in transcript.go

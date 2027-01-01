@@ -9,6 +9,20 @@ import (
 	"unicode/utf8"
 )
 
+// GatePromptSeparator joins a gate's label/prompt to the content appended after
+// it: a prior node's response, agent output, a plan, or prior stage context.
+// Producers and parsers share this symbol so they cannot drift.
+const GatePromptSeparator = "\n\n---\n"
+
+// SplitGatePrompt separates the gate label from the body appended after
+// GatePromptSeparator. When the separator is absent it returns ("", prompt).
+func SplitGatePrompt(prompt string) (label, body string) {
+	if idx := strings.Index(prompt, GatePromptSeparator); idx >= 0 {
+		return prompt[:idx], prompt[idx+len(GatePromptSeparator):]
+	}
+	return "", prompt
+}
+
 func ExpandPromptVariables(prompt string, ctx *PipelineContext) string {
 	if prompt == "" || ctx == nil {
 		return prompt
@@ -162,5 +176,5 @@ func InjectPipelineContext(prompt string, ctx *PipelineContext, capBytes int) st
 		return prompt
 	}
 
-	return prompt + "\n\n---\n# Context from Prior Pipeline Stages\n\n" + strings.Join(sections, "\n\n")
+	return prompt + GatePromptSeparator + "# Context from Prior Pipeline Stages\n\n" + strings.Join(sections, "\n\n")
 }

@@ -18,7 +18,7 @@ func (h *HumanHandler) executeInterviewFallback(ctx context.Context, node *pipel
 		prompt = "No questions were generated. Please provide any input."
 	}
 	if agentOutput != "" {
-		prompt = prompt + "\n\n---\n" + agentOutput
+		prompt = prompt + pipeline.GatePromptSeparator + agentOutput
 	}
 	// A gate's named attachments (#788) are shown to the freeform fallback too.
 	prompt = appendGateAttachmentsPrompt(node, pctx, prompt)
