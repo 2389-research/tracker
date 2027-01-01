@@ -671,7 +671,12 @@ zero-question interview fallback), `selectEdge` routes to the first
 unconditional outgoing edge labeled `other` (or whose `choice:` routing key is
 `other`, case-insensitively) with `edge_priority: other`; if none exists the
 gate fails with an error naming the missing `other` edge. It never falls
-through to `suggested_next_nodes`, `else`, or weight/lexical order.
+through to `suggested_next_nodes`, `else`, or weight/lexical order. The five
+product workflows in `examples/` (`build_product`,
+`build_product_with_superspec`, `ask_and_execute`, `deep_review`, `quickfix`)
+declare an `other` edge on every labeled freeform gate (#801), routing an
+unmatched reply to the gate's prompt-named meaning or unattended default; the
+halt remains the rule for any workflow that omits one.
 
 #### Section-level `else ->` default (#649)
 

@@ -370,8 +370,10 @@ workflow DeepReview
     PriorityInterview -> WriteRemediationPlan
     WriteRemediationPlan -> ReviewPlan
     ReviewPlan -> ApplyFormat                label: "approve"
-    ReviewPlan -> WriteRemediationPlan       label: "revise"  restart: true
+    ReviewPlan -> WriteRemediationPlan       label: "revise"  when ctx.preferred_label = revise  restart: true
     ReviewPlan -> Done                       label: "reject"
+    # #801: unmatched freeform reply is plan feedback — revise.
+    ReviewPlan -> WriteRemediationPlan       label: "other"  restart: true
     # Safe fallback: a failed finalize routes to the escalation gate, not
     # silently to Done (and gives EscalateToHuman an unconditional inbound
     # edge so it is not skippable-only — DIP101).

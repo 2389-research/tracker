@@ -13,6 +13,37 @@ interleaved with harness internals.
 
 ## [Unreleased]
 
+### Changed
+
+- **Built-in labeled freeform gates now declare an `other` edge (#801).**
+  Since #721 an unmatched freeform reply on a labeled human gate routes to an
+  unconditional outgoing edge labeled `other`, or fails the gate when none is
+  declared. No built-in declared one, so typed free text at a built-in gate
+  halted instead of following the prompt's promised meaning — for example
+  `quickfix` ReviewDiff, whose prompt already says typing anything else is
+  taken as revision feedback. Added the `other` edge to: `quickfix`
+  (ReviewDiff → AskRevision, FinalDecision → AbortRun), `build_product`
+  (ApprovePlan → Decompose with `restart: true`, OperatorDecision →
+  EscalateMilestone, EscalateMilestone → MarkMilestoneDone with
+  `override: true`, EscalateReview → Cleanup with `override: true`,
+  EscalateVerification → AbortRun), `build_product_with_superspec`
+  (ApprovePlan → BuildPlan with `restart: true`, EscalateToHuman → AbortRun,
+  MergeConflict → AbortRun), `ask_and_execute` (ApproveSpec → WriteSpec with
+  `restart: true`, AllCandidatesRed → AbortRun, EscalateToHuman → AbortRun),
+  and `deep_review` (ReviewPlan → WriteRemediationPlan with `restart: true`).
+  Each routes to the gate's prompt-named meaning or its unattended default.
+  Existing label edges that share a target with a new `other` edge carry a
+  `when ctx.preferred_label = <label>` guard, because dippin's DIP009 rejects
+  two unconditional edges with the same endpoints regardless of label; a label
+  reply still lands on them (the guard matches the label it carries). The
+  reserved `other` label is hidden from the choices and structured options
+  shown to the responder — interactive gates already offer one freeform
+  "other" box — while unmatched free text and a typed `other` still route to
+  that edge. Updated quickfix's stale pre-#721 comments, the
+  quickfix section of `site/content/workflows.html`, and the engine
+  architecture note; added dippin scenario cases pinning every new `other`
+  edge.
+
 ### Fixed
 
 - **`build_product` `ShowPlan` keeps an oversized plan inside the ApprovePlan

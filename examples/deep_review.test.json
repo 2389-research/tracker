@@ -1,0 +1,14 @@
+{
+  "tests": [
+    {
+      "name": "#801: unmatched freeform at ReviewPlan — other routes to WriteRemediationPlan",
+      "scenario": {"ReviewPlan.preferred_label": "other"},
+      "expect": {
+        "status": "success",
+        "visited": ["ReviewPlan", "WriteRemediationPlan"],
+        "immediately_after": {"ReviewPlan": "WriteRemediationPlan"},
+        "path_contains": ["WriteRemediationPlan", "ReviewPlan", "WriteRemediationPlan"]
+      }
+    }
+  ]
+}

@@ -78,10 +78,10 @@ workflow Quickfix
     command_file: scripts/quickfix/ShowDiff.sh
 
   # Labels in edge order: reject (the default, also for --auto-approve and a
-  # timed-out webhook) · revise · approve. Text typed into the "other" box
-  # matches no label and falls through to the lexically first target, which
-  # is AskRevision (AskRevision < Commit < Discard; see tracker#721) — so it
-  # becomes revision feedback, never a commit.
+  # timed-out webhook) · revise · approve · other. Text typed into the "other"
+  # box matches no label and takes the unconditional `other` edge to
+  # AskRevision (tracker#801) — so it becomes revision feedback, never a
+  # commit.
   human ReviewDiff
     label: "Review the change — approve, revise, or reject"
     mode: freeform
@@ -153,21 +153,21 @@ workflow Quickfix
     ShowDiff -> ReviewDiff  when ctx.outcome = success
     ShowDiff -> AbortRun  when ctx.outcome = fail
     ReviewDiff -> Discard  label: "reject"
-    ReviewDiff -> AskRevision  label: "revise"
+    ReviewDiff -> AskRevision  label: "revise"  when ctx.preferred_label = revise
     ReviewDiff -> Commit  label: "approve"
+    ReviewDiff -> AskRevision  label: "other"
     AskRevision -> CheckReviseBudget
     # revise-ok loops; anything else (revise-exhausted) is the FinalDecision
     # gate — a garbled marker lands on a human, never on Commit.
     CheckReviseBudget -> MakeChange  when ctx.tool_stdout = revise-ok  restart: true
     CheckReviseBudget -> AbortRun  when ctx.outcome = fail
     CheckReviseBudget -> FinalDecision
-    # Text that is neither label falls through lexically (tracker#721) to
-    # AbortRun, which sorts before Commit and Discard: the run stops with the
-    # worktree and branch kept, instead of committing or deleting the change
-    # on an ambiguous reply.
+    # Text that is neither label takes the `other` edge (tracker#801) to
+    # AbortRun: the run stops with the worktree and branch kept, instead of
+    # committing or deleting the change on an ambiguous reply.
     FinalDecision -> Discard  label: "reject"
     FinalDecision -> Commit  label: "approve"
-    FinalDecision -> AbortRun
+    FinalDecision -> AbortRun  label: "other"
     Commit -> Done  when ctx.outcome = success
     Commit -> AbortRun  when ctx.outcome = fail
     Discard -> Done  when ctx.outcome = success
