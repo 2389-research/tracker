@@ -34,8 +34,8 @@ interleaved with harness internals.
   Each routes to the gate's prompt-named meaning or its unattended default.
   Existing label edges that share a target with a new `other` edge carry a
   `when ctx.preferred_label = <label>` guard, because dippin's DIP009 rejects
-  two unconditional edges with the same endpoints regardless of label; label
-  routing still selects them. Updated quickfix's stale pre-#721 comments, the
+  two unconditional edges with the same endpoints regardless of label; a label
+  reply still lands on them (the guard matches the label it carries). Updated quickfix's stale pre-#721 comments, the
   quickfix section of `site/content/workflows.html`, and the engine
   architecture note; added dippin scenario cases pinning every new `other`
   edge.
