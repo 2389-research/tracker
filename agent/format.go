@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/2389-research/tracker/agent/tools"
 )
 
 const eventPreviewLimit = 120
@@ -77,26 +79,39 @@ func formatToolStart(evt Event) string {
 	return "━ " + evt.ToolName
 }
 
+type toolStartFormatter func(map[string]string) string
+
+// toolStartFormatters maps every built-in tool name to its start-event
+// formatter. TestToolNameTablesCoverEveryRegisteredTool asserts this table
+// covers every registered tool and has no dead entries.
+var toolStartFormatters = map[string]toolStartFormatter{
+	tools.ToolBash:                formatBashStart,
+	tools.ToolRead:                pathToolStartFormatter("━ read "),
+	tools.ToolWrite:               pathToolStartFormatter("━ write "),
+	tools.ToolEdit:                pathToolStartFormatter("━ edit "),
+	tools.ToolApplyPatch:          pathToolStartFormatter("━ patch "),
+	tools.ToolGrepSearch:          formatGrepStart,
+	tools.ToolGlob:                formatGlobStart,
+	tools.ToolSpawnAgent:          formatSpawnAgentStart,
+	tools.ToolReportStatus:        formatReportStatusStart,
+	tools.ToolGenerateCode:        formatGenerateCodeStart,
+	tools.ToolWriteEnrichedSprint: pathToolStartFormatter("━ write_enriched_sprint "),
+	tools.ToolDispatchSprints:     formatDispatchSprintsStart,
+}
+
 // formatKnownToolStart returns a formatted string for known tool types,
 // or empty string if the tool is not recognized or has no relevant input.
 func formatKnownToolStart(toolName string, input map[string]string) string {
-	switch toolName {
-	case "bash":
-		return formatBashStart(input)
-	case "read", "write", "edit":
-		return formatPathTool("━ "+toolName+" ", input["path"])
-	case "apply_patch":
-		return formatPathTool("━ patch ", input["path"])
-	case "grep":
-		return formatGrepStart(input)
-	case "glob":
-		return "━ glob " + input["pattern"]
-	case "spawn_agent":
-		if task := input["task"]; task != "" {
-			return "━ spawn_agent: " + previewEventText(task)
-		}
+	if f, ok := toolStartFormatters[toolName]; ok {
+		return f(input)
 	}
 	return ""
+}
+
+func pathToolStartFormatter(prefix string) toolStartFormatter {
+	return func(input map[string]string) string {
+		return formatPathTool(prefix, input["path"])
+	}
 }
 
 func formatBashStart(input map[string]string) string {
@@ -119,6 +134,41 @@ func formatGrepStart(input map[string]string) string {
 		s += " " + path
 	}
 	return s
+}
+
+func formatGlobStart(input map[string]string) string {
+	return "━ glob " + input["pattern"]
+}
+
+func formatSpawnAgentStart(input map[string]string) string {
+	if task := input["task"]; task != "" {
+		return "━ spawn_agent: " + previewEventText(task)
+	}
+	return ""
+}
+
+func formatReportStatusStart(input map[string]string) string {
+	if status := input["status"]; status != "" {
+		return "━ report_status: " + previewEventText(status)
+	}
+	return ""
+}
+
+func formatGenerateCodeStart(input map[string]string) string {
+	if dir := input["output_dir"]; dir != "" {
+		return "━ generate_code " + dir
+	}
+	if contract := input["contract"]; contract != "" {
+		return "━ generate_code: " + previewEventText(contract)
+	}
+	return "━ generate_code"
+}
+
+func formatDispatchSprintsStart(input map[string]string) string {
+	if file := input["descriptions_file"]; file != "" {
+		return "━ dispatch_sprints " + file
+	}
+	return "━ dispatch_sprints"
 }
 
 // formatToolEnd renders tool results cleanly.

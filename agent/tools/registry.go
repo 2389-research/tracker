@@ -163,20 +163,5 @@ func (r *Registry) outputLimit(toolName string) int {
 }
 
 func defaultToolOutputLimit(toolName string) int {
-	switch toolName {
-	case "read":
-		return 50000
-	case "bash":
-		return 30000
-	case "grep_search":
-		return 20000
-	case "edit":
-		return 10000
-	case "apply_patch":
-		return 10000
-	case "write":
-		return 1000
-	default:
-		return maxToolOutputLen
-	}
+	return DefaultToolOutputLimit(toolName)
 }

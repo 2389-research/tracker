@@ -23,7 +23,7 @@ func NewEditTool(env exec.ExecutionEnvironment) *EditTool {
 	return &EditTool{env: env}
 }
 
-func (t *EditTool) Name() string { return "edit" }
+func (t *EditTool) Name() string { return ToolEdit }
 
 func (t *EditTool) Description() string {
 	return "Edit a file by replacing an exact string match with new content. " +

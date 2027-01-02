@@ -6,25 +6,30 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/2389-research/tracker/agent/tools"
 	"github.com/2389-research/tracker/llm"
 )
 
 const defaultProtectedTurns = 5
 
+// compactSpecial maps tool names with a dedicated summary shape to their
+// builder. Every other tool uses the generic char-count summary.
+var compactSpecial = map[string]func(toolName, content string) string{
+	tools.ToolRead:       compactReadSummary,
+	tools.ToolGrepSearch: compactGrepSummary,
+	tools.ToolBash: func(_, content string) string {
+		return compactBashSummary(content)
+	},
+}
+
 func compactSummary(toolName, content string) string {
 	if content == "" {
 		return fmt.Sprintf("[previous %s result — 0 chars. Re-run if needed.]", toolName)
 	}
-	switch toolName {
-	case "read_file", "read":
-		return compactReadSummary(toolName, content)
-	case "grep_search", "grep":
-		return compactGrepSummary(toolName, content)
-	case "bash", "execute_command":
-		return compactBashSummary(content)
-	default:
-		return fmt.Sprintf("[previous %s result — %d chars. Re-run if needed.]", toolName, len(content))
+	if f, ok := compactSpecial[toolName]; ok {
+		return f(toolName, content)
 	}
+	return fmt.Sprintf("[previous %s result — %d chars. Re-run if needed.]", toolName, len(content))
 }
 
 func compactReadSummary(toolName, content string) string {

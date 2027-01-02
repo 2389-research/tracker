@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/2389-research/tracker/agent/tools"
 )
 
 const (
@@ -28,18 +30,10 @@ Output (truncated to %dKB):
 Please fix the failing test/lint issue, then I'll re-verify.`, command, exitCode, verifyOutputCap/1024, output)
 }
 
-// editToolNames is the set of tool names that modify files on disk.
-// A turn that calls any of these triggers the verify-after-edit loop.
-var editToolNames = map[string]bool{
-	"write":         true,
-	"edit":          true,
-	"apply_patch":   true,
-	"notebook_edit": true,
-}
-
-// isEditTool reports whether the named tool modifies files.
+// isEditTool reports whether the named tool modifies files on disk. The set
+// lives in tools.ToolSpec so a writing tool cannot silently miss it.
 func isEditTool(name string) bool {
-	return editToolNames[name]
+	return tools.IsWritingToolName(name)
 }
 
 // detectVerifyCommand scans workDir for build system markers and returns the

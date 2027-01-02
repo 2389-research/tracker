@@ -1338,7 +1338,7 @@ func TestSession_CompactsWhenAboveThreshold(t *testing.T) {
 					Kind: llm.KindToolCall,
 					ToolCall: &llm.ToolCallData{
 						ID:        fmt.Sprintf("call_%d", i),
-						Name:      "read_file",
+						Name:      "read",
 						Arguments: json.RawMessage(fmt.Sprintf(`{"path":"file%d.go"}`, i)),
 					},
 				}},
@@ -1369,7 +1369,7 @@ func TestSession_CompactsWhenAboveThreshold(t *testing.T) {
 	// Tool output must be longer than the compacted summary so that
 	// totalToolResultBytes decreases after compaction.
 	longOutput := strings.Repeat("package main // this is a long line of Go source code for testing compaction\n", 20)
-	readTool := &stubTool{name: "read_file", output: longOutput}
+	readTool := &stubTool{name: "read", output: longOutput}
 	sess := mustNewSession(t, client, cfg, WithEventHandler(handler), WithTools(readTool))
 	_, err := sess.Run(context.Background(), "Read files")
 	if err != nil {
@@ -1395,7 +1395,7 @@ func TestSession_NoCompactionWhenDisabled(t *testing.T) {
 				Content: []llm.ContentPart{{
 					Kind: llm.KindToolCall,
 					ToolCall: &llm.ToolCallData{
-						ID: "call_1", Name: "read_file",
+						ID: "call_1", Name: "read",
 						Arguments: json.RawMessage(`{"path":"a.go"}`),
 					},
 				}},
@@ -1420,7 +1420,7 @@ func TestSession_NoCompactionWhenDisabled(t *testing.T) {
 		events = append(events, evt)
 	})
 
-	readTool := &stubTool{name: "read_file", output: "file content here"}
+	readTool := &stubTool{name: "read", output: "file content here"}
 	sess := mustNewSession(t, client, cfg, WithEventHandler(handler), WithTools(readTool))
 	_, err := sess.Run(context.Background(), "Read file")
 	if err != nil {

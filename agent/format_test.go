@@ -82,14 +82,17 @@ func TestFormatEditStartShowsPath(t *testing.T) {
 func TestFormatGrepStartShowsPattern(t *testing.T) {
 	line := FormatEventLine(Event{
 		Type:      EventToolCallStart,
-		ToolName:  "grep",
+		ToolName:  "grep_search",
 		ToolInput: `{"pattern":"TODO","path":"src/"}`,
 	})
 	if !strings.Contains(line, "grep") {
-		t.Fatalf("expected tool name, got %q", line)
+		t.Fatalf("expected grep label, got %q", line)
 	}
 	if !strings.Contains(line, "TODO") {
 		t.Fatalf("expected pattern, got %q", line)
+	}
+	if !strings.Contains(line, "src/") {
+		t.Fatalf("expected path, got %q", line)
 	}
 }
 

@@ -215,14 +215,14 @@ func TestTruncateTail(t *testing.T) {
 }
 
 func TestIsEditTool(t *testing.T) {
-	editTools := []string{"write", "edit", "apply_patch", "notebook_edit"}
+	editTools := []string{"write", "edit", "apply_patch", "generate_code", "write_enriched_sprint", "dispatch_sprints"}
 	for _, name := range editTools {
 		if !isEditTool(name) {
 			t.Errorf("isEditTool(%q) = false, want true", name)
 		}
 	}
 
-	nonEditTools := []string{"read", "grep", "glob", "bash", "spawn_agent"}
+	nonEditTools := []string{"read", "grep_search", "glob", "bash", "spawn_agent", "report_status", "notebook_edit"}
 	for _, name := range nonEditTools {
 		if isEditTool(name) {
 			t.Errorf("isEditTool(%q) = true, want false", name)

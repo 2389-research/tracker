@@ -20,7 +20,7 @@ func NewWriteTool(env exec.ExecutionEnvironment) *WriteTool {
 	return &WriteTool{env: env}
 }
 
-func (t *WriteTool) Name() string { return "write" }
+func (t *WriteTool) Name() string { return ToolWrite }
 
 func (t *WriteTool) Description() string {
 	return "Create or overwrite a file with the given content. Creates parent directories as needed."

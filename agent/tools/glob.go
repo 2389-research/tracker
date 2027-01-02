@@ -23,7 +23,7 @@ func NewGlobTool(env exec.ExecutionEnvironment) *GlobTool {
 	return &GlobTool{env: env}
 }
 
-func (t *GlobTool) Name() string { return "glob" }
+func (t *GlobTool) Name() string { return ToolGlob }
 
 func (t *GlobTool) Description() string {
 	return "Search for files matching a glob pattern relative to the working directory."

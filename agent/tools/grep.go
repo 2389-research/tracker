@@ -41,7 +41,7 @@ func NewGrepSearchTool(env exec.ExecutionEnvironment) *GrepSearchTool {
 	return &GrepSearchTool{env: env}
 }
 
-func (t *GrepSearchTool) Name() string { return "grep_search" }
+func (t *GrepSearchTool) Name() string { return ToolGrepSearch }
 
 func (t *GrepSearchTool) Description() string {
 	return "Search for a regex pattern in files. Returns matching lines with file path, line number, and content."

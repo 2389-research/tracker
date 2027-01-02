@@ -78,7 +78,7 @@ func NewGenerateCodeTool(client Completer, opts ...GenerateCodeOption) *Generate
 	return t
 }
 
-func (t *GenerateCodeTool) Name() string { return "generate_code" }
+func (t *GenerateCodeTool) Name() string { return ToolGenerateCode }
 
 func (t *GenerateCodeTool) Description() string {
 	return "Generate files from a structured contract using a fast, cheap model. " +

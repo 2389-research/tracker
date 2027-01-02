@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/2389-research/tracker/agent/tools"
 	"github.com/2389-research/tracker/llm"
 )
 
@@ -64,17 +65,6 @@ var builtinDenylistPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\b(curl|wget)\b[^|]*\|\s*(sh|bash|zsh)\b`), // curl|sh / wget|sh
 }
 
-// commandBearingTools maps command-executing tool names to the JSON field that
-// carries the shell command. The built-in denylist scans ONLY that field for
-// these tools. A blanket scan of every tool's raw input false-positive-denies
-// coding agents: a write/edit whose file CONTENT contains "eval(" or a
-// "curl | sh" string trips the patterns though nothing executes. Detection for
-// genuine command execution (bash) is unchanged — the command field is scanned
-// in full, including a raw-payload fallback when the input is not valid JSON.
-var commandBearingTools = map[string]string{
-	"bash": "command",
-}
-
 // ListGuardrailPolicy is a concrete GuardrailPolicy driven by a tool-name
 // allowlist, with a non-overridable built-in denylist applied first.
 //
@@ -116,10 +106,15 @@ func (p ListGuardrailPolicy) Check(_ context.Context, req GuardrailRequest) (Gua
 }
 
 // matchesBuiltinDenylist reports whether a command-executing tool's command
-// carries a pattern from the built-in denylist. Non-command tools (write, edit,
-// read, …) are never scanned, so file-content payloads cannot false-positive.
+// carries a pattern from the built-in denylist. The scan covers ONLY the
+// command field of command-bearing tools (see tools.ToolSpec): a blanket scan
+// of every tool's raw input false-positive-denies coding agents, because a
+// write/edit whose file CONTENT contains "eval(" or a "curl | sh" string trips
+// the patterns though nothing executes. For command tools the command field is
+// scanned in full, including a raw-payload fallback when the input is not valid
+// JSON.
 func matchesBuiltinDenylist(toolName string, input json.RawMessage) bool {
-	field, isCommandTool := commandBearingTools[toolName]
+	field, isCommandTool := tools.CommandFieldForName(toolName)
 	if !isCommandTool {
 		return false
 	}

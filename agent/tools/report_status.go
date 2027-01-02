@@ -24,7 +24,7 @@ func NewReportStatusTool(emit func(status string)) *ReportStatusTool {
 	return &ReportStatusTool{emit: emit}
 }
 
-func (t *ReportStatusTool) Name() string { return "report_status" }
+func (t *ReportStatusTool) Name() string { return ToolReportStatus }
 
 func (t *ReportStatusTool) Description() string {
 	return "Report a short, honest, high-level status of your progress — what you're doing right now, " +

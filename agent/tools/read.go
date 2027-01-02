@@ -23,7 +23,7 @@ func NewReadTool(env exec.ExecutionEnvironment) *ReadTool {
 	return &ReadTool{env: env}
 }
 
-func (t *ReadTool) Name() string { return "read" }
+func (t *ReadTool) Name() string { return ToolRead }
 
 func (t *ReadTool) Description() string {
 	return "Read the contents of a file at the given path. Optionally specify offset (start line, 1-based) and limit (max lines) to read a range."

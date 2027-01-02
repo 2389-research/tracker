@@ -18,7 +18,7 @@ func NewApplyPatchTool(env exec.ExecutionEnvironment) *ApplyPatchTool {
 	return &ApplyPatchTool{env: env}
 }
 
-func (t *ApplyPatchTool) Name() string { return "apply_patch" }
+func (t *ApplyPatchTool) Name() string { return ToolApplyPatch }
 
 func (t *ApplyPatchTool) Description() string {
 	return "Apply a patch in apply_patch format to create, update, or delete files."

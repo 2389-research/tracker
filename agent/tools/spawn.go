@@ -25,7 +25,7 @@ func NewSpawnAgentTool(runner SessionRunner) *SpawnAgentTool {
 	return &SpawnAgentTool{runner: runner}
 }
 
-func (t *SpawnAgentTool) Name() string { return "spawn_agent" }
+func (t *SpawnAgentTool) Name() string { return ToolSpawnAgent }
 
 func (t *SpawnAgentTool) Description() string {
 	return "Spawn a child agent to handle a subtask. Returns the child's final text output."

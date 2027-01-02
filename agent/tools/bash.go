@@ -28,7 +28,7 @@ func NewBashTool(env exec.ExecutionEnvironment, defaultTimeout, maxTimeout time.
 	}
 }
 
-func (t *BashTool) Name() string { return "bash" }
+func (t *BashTool) Name() string { return ToolBash }
 
 func (t *BashTool) Description() string {
 	return "Execute a shell command and return stdout, stderr, and exit code."

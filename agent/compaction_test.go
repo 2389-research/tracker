@@ -8,21 +8,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/2389-research/tracker/agent/tools"
 	"github.com/2389-research/tracker/llm"
 )
 
 func TestCompactSummary_ReadTool(t *testing.T) {
 	content := "     1\tpackage main\n     2\t\n     3\tfunc main() {\n     4\t}\n"
-	summary := compactSummary("read_file", content)
-	expected := "[previously read: 4 lines. Re-read with read_file if needed.]"
+	summary := compactSummary(tools.ToolRead, content)
+	expected := "[previously read: 4 lines. Re-read with read if needed.]"
 	if summary != expected {
 		t.Errorf("expected %q, got %q", expected, summary)
 	}
 }
 
-func TestCompactSummary_ReadToolAltName(t *testing.T) {
+func TestCompactSummary_SingleLineRead(t *testing.T) {
 	content := "     1\tpackage main\n"
-	summary := compactSummary("read", content)
+	summary := compactSummary(tools.ToolRead, content)
 	expected := "[previously read: 1 line. Re-read with read if needed.]"
 	if summary != expected {
 		t.Errorf("expected %q, got %q", expected, summary)
@@ -31,7 +32,7 @@ func TestCompactSummary_ReadToolAltName(t *testing.T) {
 
 func TestCompactSummary_GrepTool(t *testing.T) {
 	content := "src/main.go:5:func main\nsrc/util.go:10:func helper\nsrc/lib.go:3:func init\n"
-	summary := compactSummary("grep_search", content)
+	summary := compactSummary(tools.ToolGrepSearch, content)
 	expected := "[previously searched: 3 matches found. Re-run grep_search if needed.]"
 	if summary != expected {
 		t.Errorf("expected %q, got %q", expected, summary)
@@ -40,7 +41,7 @@ func TestCompactSummary_GrepTool(t *testing.T) {
 
 func TestCompactSummary_BashTool(t *testing.T) {
 	content := "go test ./... -v\nok  \tpackage1\nok  \tpackage2\n"
-	summary := compactSummary("bash", content)
+	summary := compactSummary(tools.ToolBash, content)
 	expected := "[previously ran: go test ./... -v (passed) — 4 lines output. Re-run if needed.]"
 	if summary != expected {
 		t.Errorf("expected %q, got %q", expected, summary)
@@ -127,8 +128,8 @@ func TestCompactSummary_GenericTool(t *testing.T) {
 }
 
 func TestCompactSummary_EmptyContent(t *testing.T) {
-	summary := compactSummary("read_file", "")
-	expected := "[previous read_file result — 0 chars. Re-run if needed.]"
+	summary := compactSummary(tools.ToolRead, "")
+	expected := "[previous read result — 0 chars. Re-run if needed.]"
 	if summary != expected {
 		t.Errorf("expected %q, got %q", expected, summary)
 	}
@@ -145,7 +146,7 @@ func buildTestMessages(turns int) []llm.Message {
 				Kind: llm.KindToolCall,
 				ToolCall: &llm.ToolCallData{
 					ID:        fmt.Sprintf("call_%d", i),
-					Name:      "read_file",
+					Name:      "read",
 					Arguments: json.RawMessage(fmt.Sprintf(`{"path":"file%d.go"}`, i)),
 				},
 			}},
@@ -156,7 +157,7 @@ func buildTestMessages(turns int) []llm.Message {
 				Kind: llm.KindToolResult,
 				ToolResult: &llm.ToolResultData{
 					ToolCallID: fmt.Sprintf("call_%d", i),
-					Name:       "read_file",
+					Name:       "read",
 					Content:    fmt.Sprintf("     1\tpackage file%d\n     2\t\n     3\tfunc init() {}\n", i),
 					IsError:    false,
 				},
@@ -287,14 +288,14 @@ func TestCompactMessages_MixedTextAndToolTurns(t *testing.T) {
 		Role: llm.RoleAssistant,
 		Content: []llm.ContentPart{{
 			Kind:     llm.KindToolCall,
-			ToolCall: &llm.ToolCallData{ID: "call_1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.go"}`)},
+			ToolCall: &llm.ToolCallData{ID: "call_1", Name: "read", Arguments: json.RawMessage(`{"path":"a.go"}`)},
 		}},
 	})
 	msgs = append(msgs, llm.Message{
 		Role: llm.RoleTool,
 		Content: []llm.ContentPart{{
 			Kind:       llm.KindToolResult,
-			ToolResult: &llm.ToolResultData{ToolCallID: "call_1", Name: "read_file", Content: "     1\tpackage a\n     2\t\n"},
+			ToolResult: &llm.ToolResultData{ToolCallID: "call_1", Name: "read", Content: "     1\tpackage a\n     2\t\n"},
 		}},
 	})
 
@@ -309,14 +310,14 @@ func TestCompactMessages_MixedTextAndToolTurns(t *testing.T) {
 		Role: llm.RoleAssistant,
 		Content: []llm.ContentPart{{
 			Kind:     llm.KindToolCall,
-			ToolCall: &llm.ToolCallData{ID: "call_2", Name: "read_file", Arguments: json.RawMessage(`{"path":"b.go"}`)},
+			ToolCall: &llm.ToolCallData{ID: "call_2", Name: "read", Arguments: json.RawMessage(`{"path":"b.go"}`)},
 		}},
 	})
 	msgs = append(msgs, llm.Message{
 		Role: llm.RoleTool,
 		Content: []llm.ContentPart{{
 			Kind:       llm.KindToolResult,
-			ToolResult: &llm.ToolResultData{ToolCallID: "call_2", Name: "read_file", Content: "     1\tpackage b\n     2\t\n"},
+			ToolResult: &llm.ToolResultData{ToolCallID: "call_2", Name: "read", Content: "     1\tpackage b\n     2\t\n"},
 		}},
 	})
 
